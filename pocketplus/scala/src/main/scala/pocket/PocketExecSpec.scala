@@ -1076,7 +1076,7 @@ object EncodeDecodeRoundTripProof {
     * This is sufficient to show that the decoder can recover from a loss, the rest follows by induction.
     * @param compressionParamsBefore
     * @param trace the input trace of vectors sent to the encoder
-    * @param encodedTrace the trace of packets received by the decoder
+    * @param encodedTrace the trace of packets produced by the encoder
     * @param traceWithLoss the trace of packets received by the decoder, with the lost packet replaced by None
     * @param ptTrace 
     * @param ftTrace
@@ -1086,7 +1086,6 @@ object EncodeDecodeRoundTripProof {
     */
   def validTraceAroundLoss(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean= {
     require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
-    require(traceWithLoss.forall(optIt => optIt.isEmpty || optIt.get.size == compressionParamsBefore.f))
     require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
     require(trace.forall(it => it.size == compressionParamsBefore.f))
     require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
