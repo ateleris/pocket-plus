@@ -41,7 +41,7 @@ object RoundTripTest {
       val ft = forced || rnd.nextInt(4) == 0
       val rt = forced || rnd.nextInt(5) == 0
       val (packet, nextParams) = Encoder.step(params, it, pt, ft, rt, robustnessT)
-      val (res, nextSt) = Decoder.step(st, packet)
+      val (res, nextSt) = Decoder.step(st, SSome(packet))
 
       res match {
         case SSome(got) if got == it && nextSt == decoderView(nextParams) => ()
@@ -69,9 +69,9 @@ object RoundTripTest {
     )
     val (packet, _) = Encoder.step(params, SList.fill(F)(true), pt = true, ft = true, rt = true, robustnessT = 0)
     val st = DecompressionState(0, F, build0(F), build0(F))
-    Decoder.step(st, packet)._1 == SSome(SList.fill(F)(true)) &&
-      Decoder.step(st, packet ++ SList(false))._1.isEmpty &&
-      Decoder.step(st, packet.take(packet.size - 1))._1.isEmpty
+    Decoder.step(st, SSome(packet))._1 == SSome(SList.fill(F)(true)) &&
+      Decoder.step(st, SSome(packet ++ SList(false)))._1.isEmpty &&
+      Decoder.step(st, SSome(packet.take(packet.size - 1)))._1.isEmpty
   }
 
   /** Optional first argument: path of the throughput CSV (default target/roundtrip-throughput.csv). */

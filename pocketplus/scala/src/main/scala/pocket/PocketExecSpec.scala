@@ -338,28 +338,36 @@ object Decoder {
     * Mirror of Encoder.step: consumes one output vector o_t of the given length, and returns
     * the reconstructed input vector I_t, the state for step t+1. If the vector o_t is not a well formed packet
     * for the given state, returns None and leaves the state unchanged.
+    * A lost packet is passed as None: the decoder only advances t, keeping I_{t-1} and M_{t-1} of the last decoded packet.
     * IMPORTANT: /!\ This function assumes that the received o_t is the whole packet to decode.
     */
-  def step(st: DecompressionState, ot: List[Boolean]): (Option[List[Boolean]], DecompressionState) = {
-    decodeOutputVector(st, ot) match {
-      case Some((it, mt)) => (Some(it), DecompressionState(st.t + 1, st.f, it, mt))
-      case None() => (None(), st)
+  def step(st: DecompressionState, otOpt: Option[List[Boolean]]): (Option[List[Boolean]], DecompressionState) = {
+    otOpt match {
+      case None() => (None[List[Boolean]](), DecompressionState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne))
+      case Some(ot) =>
+        decodeOutputVector(st, ot) match {
+          case Some((it, mt)) => (Some(it), DecompressionState(st.t + 1, st.f, it, mt))
+          case None() => (None[List[Boolean]](), st)
+        }
     }: (Option[List[Boolean]], DecompressionState)
-  }.ensuring(res => res match {
-    case (Some(it), nextSt) => nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
-    case (None(), nextSt) => nextSt == st
+  }.ensuring(res => otOpt match {
+    case None() => res._1.isEmpty && res._2 == DecompressionState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne)
+    case Some(_) => res match {
+      case (Some(it), nextSt) => nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
+      case (None(), nextSt) => nextSt == st
+    }
   })
 
   /**
     * Counterpart of Encoder.encodeTrace: decodes the packets one after the other with Decoder.step, threading
     * the decompression state. Returns one result per packet, in order: Some(I_t) if the packet decoded, None if
     * it is not well formed. A malformed packet leaves the state unchanged (as in Decoder.step) and decoding goes
-    * on with the next packet, so the packets that decode successfully are still returned.
+    * on with the next packet, so the packets that decode successfully are still returned. A lost packet is None (see Decoder.step).
     *
     * @param startState decompression state before the first packet
-    * @param packets output vectors o_t, o_{t+1}, ..., each one a whole packet
+    * @param packets output vectors o_t, o_{t+1}, ..., each one a whole packet, or None if lost
     */
-  def decodeTrace(startState: DecompressionState, packets: List[List[Boolean]]): (List[Option[List[Boolean]]], DecompressionState) = {
+  def decodeTrace(startState: DecompressionState, packets: List[Option[List[Boolean]]]): (List[Option[List[Boolean]]], DecompressionState) = {
     decreases(packets)
     packets match {
       case Nil() => (List[Option[List[Boolean]]](), startState)
@@ -1004,7 +1012,7 @@ object EncodeDecodeRoundTripProof {
     require(compressionParams.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
     val decoderState = PocketExecSpec.decoderView(compressionParams)
-    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
+    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, Some(ot))
 
     lemmaDecodeOutputVector(compressionParams, it, pt, ft, rt, robustnessT)
     assert(Decoder.decodeOutputVector(decoderState, ot).isDefined)
@@ -1018,7 +1026,7 @@ object EncodeDecodeRoundTripProof {
     assert(nextDecoderState.t == nextCs.t && nextDecoderState.f == nextCs.f && nextDecoderState.itMinusOne == it && nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val decoded = Decoder.step(PocketExecSpec.decoderView(compressionParams), ot) 
+    val decoded = Decoder.step(PocketExecSpec.decoderView(compressionParams), Some(ot)) 
     decoded._1.isDefined && decoded._1.get == it
   })
 
@@ -1030,7 +1038,7 @@ object EncodeDecodeRoundTripProof {
     require(compressionParams.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
     val decoderState = PocketExecSpec.decoderView(compressionParams)
-    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
+    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, Some(ot))
 
     lemmaDecodeOutputVector(compressionParams, it, pt, ft, rt, robustnessT)
 
@@ -1040,7 +1048,7 @@ object EncodeDecodeRoundTripProof {
     assert(nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val (decodedItOpt, decoderStateAfter) = Decoder.step(PocketExecSpec.decoderView(compressionParams), ot) 
+    val (decodedItOpt, decoderStateAfter) = Decoder.step(PocketExecSpec.decoderView(compressionParams), Some(ot)) 
     decoderStateAfter == PocketExecSpec.decoderView(nextCs)
   })
 
@@ -1064,7 +1072,7 @@ object EncodeDecodeRoundTripProof {
     }
   }.ensuring(_ => {
     val (packets, finalCs) = Encoder.encodeTrace(compressionParams, inputTrace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParams), packets)
+    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParams), packets.map(ot => Some(ot)))
     decoded == inputTrace.map(it => Some(it)) && finalDs == PocketExecSpec.decoderView(finalCs)
   })
 
