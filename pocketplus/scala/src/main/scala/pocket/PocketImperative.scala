@@ -234,9 +234,10 @@ object PocketImperative {
 
     /** One decompression step: consumes exactly one output vector from the front of `packet`, writes I_t
       * into `out` and returns the number of bits consumed, at most the size of `packet`. Returns
-      * [[Errors.ErrMalformed]] and leaves the state unchanged if the packet fails a validity check
-      * (green book 3.3.6). The caller decides what the remaining bits mean: padding on the packet path,
-      * the next vector on the file path.
+      * [[Errors.ErrMalformed]] if the packet fails a validity check (green book 3.3.6), and then treats it as
+      * lost: the state advances to t+1 but keeps I_{t-1} and M_{t-1}, as in Decoder.step.
+      * The caller decides what the remaining bits mean: padding on the packet path, the next vector on the
+      * file path.
       *
       * @param st decoder state at time step t, updated in place to the state at t+1
       * @param packet received bits, starting with o_t at bit 0

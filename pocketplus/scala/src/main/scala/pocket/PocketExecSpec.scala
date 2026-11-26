@@ -337,7 +337,7 @@ object Decoder {
   /**
     * Mirror of Encoder.step: consumes one output vector o_t of the given length, and returns
     * the reconstructed input vector I_t, the state for step t+1. If the vector o_t is not a well formed packet
-    * for the given state, returns None and leaves the state unchanged.
+    * for the given state, returns None and treats it as lost.
     * A lost packet is passed as None: the decoder only advances t, keeping I_{t-1} and M_{t-1} of the last decoded packet.
     * IMPORTANT: /!\ This function assumes that the received o_t is the whole packet to decode.
     */
@@ -347,21 +347,21 @@ object Decoder {
       case Some(ot) =>
         decodeOutputVector(st, ot) match {
           case Some((it, mt)) => (Some(it), DecompressionState(st.t + 1, st.f, it, mt))
-          case None() => (None[List[Boolean]](), st)
+          case None() => (None[List[Boolean]](), DecompressionState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne))
         }
     }: (Option[List[Boolean]], DecompressionState)
   }.ensuring(res => otOpt match {
     case None() => res._1.isEmpty && res._2 == DecompressionState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne)
     case Some(_) => res match {
       case (Some(it), nextSt) => nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
-      case (None(), nextSt) => nextSt == st
+      case (None(), nextSt) => nextSt == DecompressionState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne)
     }
   })
 
   /**
     * Counterpart of Encoder.encodeTrace: decodes the packets one after the other with Decoder.step, threading
     * the decompression state. Returns one result per packet, in order: Some(I_t) if the packet decoded, None if
-    * it is not well formed. A malformed packet leaves the state unchanged (as in Decoder.step) and decoding goes
+    * it is not well formed. A malformed packet is treated as lost (as in Decoder.step) and decoding goes
     * on with the next packet, so the packets that decode successfully are still returned. A lost packet is None (see Decoder.step).
     *
     * @param startState decompression state before the first packet
