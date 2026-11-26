@@ -1067,6 +1067,41 @@ object EncodeDecodeRoundTripProof {
     val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParams), packets)
     decoded == inputTrace.map(it => Some(it)) && finalDs == PocketExecSpec.decoderView(finalCs)
   })
+
+
+  // --------------------------------------------------------------- ROBUSTNESS THEOREMS ---------------------------------------------------------------
+  /**
+    * Given a trace of input vectors and the corresponding trace of packets received by the decoder, this predicate checks whether the trace is 
+    * valid in the sense that it can be decoded by the decoder. The trace is only the portion around a loss that happened right before the last packet in the trace (which was not lost).
+    * This is sufficient to show that the decoder can recover from a loss, the rest follows by induction.
+    * @param compressionParamsBefore
+    * @param trace the input trace of vectors sent to the encoder
+    * @param encodedTrace the trace of packets received by the decoder
+    * @param traceWithLoss the trace of packets received by the decoder, with the lost packet replaced by None
+    * @param ptTrace 
+    * @param ftTrace
+    * @param rtTrace
+    * @param robustnessTTrace
+    * @return
+    */
+  def validTraceAroundLoss(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean= {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(traceWithLoss.forall(optIt => optIt.isEmpty || optIt.get.size == compressionParamsBefore.f))
+    require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
+    require(trace.forall(it => it.size == compressionParamsBefore.f))
+    require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
+    require(traceWithLoss.size == trace.size)
+    trace.size >= 1 &&
+    allUndefinedExceptLast(traceWithLoss) &&
+    traceWithLoss.last.get == encodedTrace.last &&
+    trace.size <= 1 + robustnessTTrace.last 
+  }
+
+  inline def allUndefinedExceptLast(traceWithLoss: List[Option[List[Boolean]]]): Boolean = {
+    traceWithLoss.size >= 1 &&
+    traceWithLoss.last.isDefined &&
+    traceWithLoss.init.forall(_.isEmpty)
+  }
 }
 
 
