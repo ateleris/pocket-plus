@@ -649,7 +649,7 @@ object EncodeDecodeRoundTripProof {
   def lemmaNotReverseNotReverse(m: List[Boolean]): Unit = {
     lemmaNotReverse(not(m))
     lemmaNotNot(m)
-    assert(ListSpecs.reverseReverse(m))
+    ListSpecs.reverseReverse(m)
   }.ensuring(_ => not(not(m).reverse).reverse == m)
 
   /** maskFromDiff inverts `xor(m, leftShift(m))`. */
@@ -744,7 +744,7 @@ object EncodeDecodeRoundTripProof {
       BasicEncodingFunctions.lemmaRunLengthEncodingSizeCorrectWithSuffix(diff.reverse, ut)
       ListUtils.lemmaSplitAtIndexConcatSize(diffEncoded, ut, diffEncoded.size)
       BasicEncodingFunctions.lemmarunLengthEncodeRoundTrip(diff.reverse)
-      assert(ListSpecs.reverseReverse(diff))
+      ListSpecs.reverseReverse(diff)
       lemmaMaskFromDiff(mt)
     }
   }.ensuring(_ => {
@@ -880,7 +880,7 @@ object EncodeDecodeRoundTripProof {
     require(xt == or(f, ds ++ List(xor(mt, mtMinusOne))).reverse)
     val dvect = xor(mt, mtMinusOne)
     val orX = or(f, ds ++ List(dvect))
-    assert(ListSpecs.reverseReverse(orX))
+    ListSpecs.reverseReverse(orX)
     lemmaEqualWhereSelectIsZeroXor(mt, mtMinusOne)
     lemmaEqualWhereSelectIsZeroOrList(mt, mtMinusOne, f, ds, dvect)
     lemmaEqualWhereSelectIsZeroNot(mt, mtMinusOne, orX)
@@ -895,8 +895,8 @@ object EncodeDecodeRoundTripProof {
     if isAllZero(xt) then {
       lemmaEqualWhereSelectIsZeroReverse(mt, mtMinusOne, orX)
       lemmaEqualWhereSelectAllZeroThenEqual(mt.reverse, mtMinusOne.reverse, xt)
-      assert(ListSpecs.reverseReverse(mt))
-      assert(ListSpecs.reverseReverse(mtMinusOne))
+      ListSpecs.reverseReverse(mt)
+      ListSpecs.reverseReverse(mtMinusOne)
       lemmaIsAllZeroReverse(xt)
       lemmaXorPreservesAllZero(mtMinusOne, xt.reverse)
     }
@@ -1109,6 +1109,29 @@ object EncodeDecodeRoundTripProof {
     traceWithLoss.last.isDefined &&
     traceWithLoss.init.forall(_.isEmpty)
   }
+
+  /**
+    * Round trip across a loss: the decoder is in sync with the encoder before the trace, every packet of the trace
+    * but the last one is lost, and the number of lost packets is at most the robustness level R_t of the last one.
+    * Then the decoder reconstructs the last input vector and is back in sync with the encoder.
+    */
+  @ghost @inlineOnce @opaque
+  def theoremRoundTripWithLosses(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
+    require(trace.forall(it => it.size == compressionParamsBefore.f))
+    require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
+    require(traceWithLoss.size == trace.size)
+    require(validTraceAroundLoss(compressionParamsBefore, trace, encodedTrace, traceWithLoss, ptTrace, ftTrace, rtTrace, robustnessTTrace))
+    () // TODO: proof
+  }.ensuring(_ => {
+    val (_, finalCs) = Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParamsBefore), traceWithLoss)
+    decoded.size == trace.size &&
+    decoded.init.forall(_.isEmpty) &&
+    decoded.last == Some(trace.last) &&
+    finalDs == PocketExecSpec.decoderView(finalCs)
+  })
 }
 
 
@@ -1599,7 +1622,7 @@ object BasicEncodingFunctions {
         val n = leadingZeros.size + 1
         val tlEncoded = runLengthEncode(tl)
         assert(encoded == countEncode(n) ++ tlEncoded)
-        assert(ListSpecs.appendAssoc(countEncode(n), tlEncoded, suffix))
+        ListSpecs.appendAssoc(countEncode(n), tlEncoded, suffix)
         lemmaCountDecodeSizeCorrect(n, countEncode(n))
         lemmaCountDecodeSizeIsNotAffectedBySuffix(n, countEncode(n), tlEncoded ++ suffix)
         assert(countDecodeSize(encoded ++ suffix) == countEncode(n).size)
@@ -1654,7 +1677,7 @@ object BasicEncodingFunctions {
     require(a.size == b.size && base.size == b.size)
     require(equalWhereSelectIsZero(a, base, b))
     lemmaBitExtractionSize(a, b)
-    assert(ListSpecs.reverseReverse(bitExtractionMsbFirst(a, b)))
+    ListSpecs.reverseReverse(bitExtractionMsbFirst(a, b))
     lemmaBitInsertionExtractionMsbFirst(a, base, b)
   }.ensuring(_ => {
     lemmaBitExtractionSize(a, b)
@@ -1941,13 +1964,13 @@ object ListUtils {
   /** The packet as the encoder concatenates it (left-associated) is the packet as the decoder peels it off (right-associated). */
   @ghost @inlineOnce @opaque
   def lemmaPacketAssoc[A](a: List[A], b: List[A], c: List[A], d: List[A], e: List[A], f: List[A], g: List[A], h: List[A]): Unit = {
-    assert(ListSpecs.appendAssoc(g, Nil[A](), h))
-    assert(ListSpecs.appendAssoc(a ++ b ++ c ++ d ++ e ++ f, g, h))
-    assert(ListSpecs.appendAssoc(a ++ b ++ c ++ d ++ e, f, g ++ h))
-    assert(ListSpecs.appendAssoc(a ++ b ++ c ++ d, e, f ++ (g ++ h)))
-    assert(ListSpecs.appendAssoc(a ++ b ++ c, d, e ++ (f ++ (g ++ h))))
-    assert(ListSpecs.appendAssoc(a ++ b, c, d ++ (e ++ (f ++ (g ++ h)))))
-    assert(ListSpecs.appendAssoc(a, b, c ++ (d ++ (e ++ (f ++ (g ++ h))))))
+    ListSpecs.appendAssoc(g, Nil[A](), h)
+    ListSpecs.appendAssoc(a ++ b ++ c ++ d ++ e ++ f, g, h)
+    ListSpecs.appendAssoc(a ++ b ++ c ++ d ++ e, f, g ++ h)
+    ListSpecs.appendAssoc(a ++ b ++ c ++ d, e, f ++ (g ++ h))
+    ListSpecs.appendAssoc(a ++ b ++ c, d, e ++ (f ++ (g ++ h)))
+    ListSpecs.appendAssoc(a ++ b, c, d ++ (e ++ (f ++ (g ++ h))))
+    ListSpecs.appendAssoc(a, b, c ++ (d ++ (e ++ (f ++ (g ++ h)))))
   }.ensuring(_ => a ++ b ++ c ++ d ++ e ++ f ++ g ++ h == a ++ (b ++ (c ++ (d ++ (e ++ (f ++ (g ++ h)))))))
 
   @ghost @inlineOnce @opaque
