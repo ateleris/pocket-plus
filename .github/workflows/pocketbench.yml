@@ -53,7 +53,7 @@ jobs:
       # reference-* adapters resolve their `source` under ${ccsds124_root}, and the reference
       # datasets come from the same place. The mock contract tests and pocketrust still run.
       # pocketplus's GenC source is committed, but its adapter build can still call the codec's build
-      # script, which needs Java + Stainless; not installed here.
+      # script, which needs Java + sbt (for Stainless); not installed here.
       - name: Run framework tests
         run: uv run python -m pytest -k "not pocketplus"
 
