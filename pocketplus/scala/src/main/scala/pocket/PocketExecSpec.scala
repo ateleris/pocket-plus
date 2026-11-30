@@ -1113,17 +1113,24 @@ object EncodeDecodeRoundTripProof {
     traceWithLoss.init.forall(_.isEmpty)
   }
 
-  def tooLongTraceAroundLoss(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean= {
-    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
-    require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
-    require(trace.forall(it => it.size == compressionParamsBefore.f))
-    require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
-    require(traceWithLoss.size == trace.size)
-    trace.size >= 1 &&
-    allUndefinedExceptLast(traceWithLoss) &&
-    traceWithLoss.last.get == encodedTrace.last &&
-    trace.size > 1 + robustnessTTrace.last 
-  }
+  // def validTraceWithLoss(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean = {
+  //   require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+  //   require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
+  //   require(trace.forall(it => it.size == compressionParamsBefore.f))
+  //   require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
+  //   require(traceWithLoss.size == trace.size)
+
+  //   traceWithLoss match {
+  //     case Nil() => true
+  //     case Cons(None(), tl) => 
+  //       // We are at the beginning of the trace.
+  //       val aroundLoss = traceWithLoss.take(1 + robustnessTTrace.head)
+  //       validTraceWithLoss(compressionParamsBefore, trace.tail, encodedTrace.tail, tl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
+  //     case Cons(Some(packet), tl) =>
+  //       val (nextCs, _) = Encoder.step(compressionParamsBefore, trace.head, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)
+  //       packet == encodedTrace.head && validTraceWithLoss(nextCs, trace.tail, encodedTrace.tail, tl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
+  //   }
+  // }
 
   // --------------------------------------------------------------- ROBUSTNESS PROOF ---------------------------------------------------------------
 
@@ -1639,24 +1646,6 @@ object EncodeDecodeRoundTripProof {
     decoded.last == Some(trace.last) &&
     finalDs == PocketExecSpec.decoderView(finalCs)
   })
-
-  // @ghost @inlineOnce @opaque
-  // def theoremRoundTripWithLossesNEGATIVE(compressionParamsBefore: CompressionState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
-  //   require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
-  //   require(Encoder.paramsTraceValid(compressionParamsBefore.t, ftTrace, rtTrace, robustnessTTrace))
-  //   require(trace.forall(it => it.size == compressionParamsBefore.f))
-  //   require(encodedTrace == Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
-  //   require(traceWithLoss.size == trace.size)
-  //   require(tooLongTraceAroundLoss(compressionParamsBefore, trace, encodedTrace, traceWithLoss, ptTrace, ftTrace, rtTrace, robustnessTTrace))
-  //   () // TODO: proof
-  // }.ensuring(_ => {
-  //   val (_, finalCs) = Encoder.encodeTrace(compressionParamsBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-  //   val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParamsBefore), traceWithLoss)
-  //   decoded.size == trace.size &&
-  //   decoded.init.forall(_.isEmpty) &&
-  //   decoded.last == Some(trace.last) &&
-  //   finalDs == PocketExecSpec.decoderView(finalCs)
-  // })
 }
 
 
