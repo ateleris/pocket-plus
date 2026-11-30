@@ -3,7 +3,7 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Version = "0.10.5"
+$Version = "0.11.2"
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dest = Join-Path $root "tools\stainless"
