@@ -49,10 +49,12 @@ exists, then Run/Debug individual tests.
 `test_stainless_all_vcs_valid` (under `python/tests/test_verify.py`), or from the CLI
 `pytest -m verify`. It runs Stainless over all VCs and **fails if any VC is invalid or unknown**
 (a strict gate). It is excluded from ordinary builds because it is slow; results are cached under
-`build/.stainless-cache`, so re-runs only re-check changed VCs. The per-VC timeout and the
-solvers are set in `scala/stainless.conf`; for a one-off run, `python -m pocketplus.verify --timeout=10`
-passes any Stainless option through. Set `POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are
-checked at once (default 4; CI uses 1, see `verify.py`).
+`build/.stainless-cache`, so re-runs only re-check changed VCs. The solvers and their limits are
+set in `scala/stainless.conf`: z3 and cvc5 are bounded by resource limits, which do not depend on
+the machine or its load, and a per-VC timeout remains for Princess, which has none. For a one-off
+run, `python -m pocketplus.verify --timeout=10` passes any Stainless option through. Set
+`POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are checked at once (default 4; CI uses 1, see
+`verify.py`).
 
 `scala/stainless.conf` also sets `sat-precond = annotated`: for the functions annotated with
 `@checkSatPrecondition` (the theorems of the specification and the entry points of the codec),
