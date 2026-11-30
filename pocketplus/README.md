@@ -54,6 +54,12 @@ solvers are set in `scala/stainless.conf`; for a one-off run, `python -m pocketp
 passes any Stainless option through. Set `POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are
 checked at once (default 4; CI uses 1, see `verify.py`).
 
+`scala/stainless.conf` also sets `sat-precond = annotated`: for the functions annotated with
+`@checkSatPrecondition` (the theorems of the specification and the entry points of the codec),
+Stainless checks that some values satisfy their preconditions, so that a contract that nothing can
+satisfy does not pass as proved. The entry points that take bit arrays or a state give such values
+themselves, with `requireWitness`, which Stainless then only has to check.
+
 ## Build / test (command line, Windows)
 
 From a *Developer Command Prompt for VS* (so `msbuild`/ClangCL are on `PATH`):
