@@ -12,7 +12,9 @@ fi
 # Passing it as an argument (as this script used to) ran the VCs one at a time. Override the
 # worker count with PARALLEL=N.
 JAVA_OPTS="-Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
-  ./src/main/scala/pocket/PocketExecSpec.scala\
+  ./src/main/scala/pocket/specification/BasicEncoding.scala\
+  ./src/main/scala/pocket/specification/EncodingDecoding.scala\
+  ./src/main/scala/pocket/specification/RoundTripProof.scala\
   ./src/main/scala/pocket/PocketImperative.scala\
   ./src/main/scala/pocket/PocketExecSpecLemmas.scala\
   ./src/main/scala/pocket/ListLemmas.scala\

@@ -3,6 +3,7 @@ package test
 
 import stainless.collection.{List as SList, Nil as SNil}
 import java.nio.file.{Files, Paths}
+import pocket.specification.{Encoder, PocketExecSpec}
 
 /** Encode test harness: pass an input vector and the expected packet, get a pass/fail report. */
 object SpecTest {

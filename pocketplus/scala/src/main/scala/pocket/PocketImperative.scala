@@ -8,6 +8,7 @@ import stainless.lang.StaticChecks
 import stainless.lang.StaticChecks.{Ensuring, WhileDecorations}
 import scala.annotation.tailrec
 import datastructure.arrays.BitArray
+import pocket.specification.*
 
 /**
   * Imperative implementation of the POCKET+ core (CCSDS 124.0-B-1), in the GenC-compatible

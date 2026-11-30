@@ -13,7 +13,9 @@
     <UtilsSource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\Utils.scala</UtilsSource>
     <!-- The functional specification: PocketImperative.scala refers to it in its contracts and ghost
          code, so GenC has to read it, but none of it ends up in the C. -->
-    <SpecSource>$(RepoRoot)scala\src\main\scala\pocket\PocketExecSpec.scala</SpecSource>
+    <SpecBasicSource>$(RepoRoot)scala\src\main\scala\pocket\specification\BasicEncoding.scala</SpecBasicSource>
+    <SpecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncodingDecoding.scala</SpecSource>
+    <SpecProofSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RoundTripProof.scala</SpecProofSource>
     <!-- The lemmas of the refinement proof: ghost code too, read by GenC for the same reason. -->
     <SpecLemmasSource>$(RepoRoot)scala\src\main\scala\pocket\PocketExecSpecLemmas.scala</SpecLemmasSource>
     <ListLemmasSource>$(RepoRoot)scala\src\main\scala\pocket\ListLemmas.scala</ListLemmasSource>

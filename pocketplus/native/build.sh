@@ -20,7 +20,9 @@ scala_srcs=(
   "$scala_dir/PocketImperative.scala"
   "$scala_dir/datastructure/arrays/BitArray.scala"
   "$scala_dir/datastructure/Utils.scala"
-  "$scala_dir/PocketExecSpec.scala"
+  "$scala_dir/specification/BasicEncoding.scala"
+  "$scala_dir/specification/EncodingDecoding.scala"
+  "$scala_dir/specification/RoundTripProof.scala"
   "$scala_dir/PocketExecSpecLemmas.scala"
   "$scala_dir/ListLemmas.scala"
 )

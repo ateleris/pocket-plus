@@ -4,6 +4,7 @@ import stainless.lang.{ghost => ghostExpr, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
+import pocket.specification.*
 
 /**
   * Lemmas about the functional specification ([[PocketExecSpec]]) that its own proofs do not need, and that the
