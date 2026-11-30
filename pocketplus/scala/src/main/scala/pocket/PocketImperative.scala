@@ -49,6 +49,7 @@ object PocketImperative {
 
     /** Bytes needed to pack a vector of f bits. */
     @cCode.`export`
+    @checkSatPrecondition
     def bytesPerVector(f: Int): Int = {
       require(1 <= f && f <= MaxF)
       (f + 7) >>> 3
@@ -63,6 +64,7 @@ object PocketImperative {
 
     /** Worst-case output vector length in bits, 9.5 * F + 44 (green book table 5-1). */
     @cCode.`export`
+    @checkSatPrecondition
     def maxOutputBits(f: Int): Int = {
       require(1 <= f && f <= MaxF)
       ((19 * f + 1) >>> 1) + 44
@@ -344,9 +346,11 @@ object PocketImperative {
       * Exported for now only so that the generated C of the basic encoding functions shows in the diffs: nothing
       * calls it from C, and the export goes away once encodeStep uses it. */
     @cCode.`export`
+    @checkSatPrecondition
     def writeRunLengthReversed(x: BitArray, out: BitArray, pos: Int): Int = {
       StaticChecks.require(x.valid && out.valid)
       require(x.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
+      requireWitness(writeRunLengthReversed(Witnesses.bits(1), Witnesses.bits(2), 0))
       ghostExpr(lemmaPendingAll(x))
       writeRunLengthFrom(x, x.size, 0, out, pos)
     }.ensuring(res => x.valid && x.toList == old(x).toList && out.valid && out.size == old(out).size && (res == Errors.ErrCapacity || (
@@ -421,6 +425,24 @@ object PocketImperative {
     def lemmaInvariant(): Unit = {}.ensuring(_ => decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
   }
 
+  /** Concrete values for the witnesses of the entry points, for vectors of 8 bits. Stainless checks that they
+    * satisfy the invariants of the states and the preconditions of the entry points, which shows that these can
+    * be satisfied. Only the witnesses call these functions, so none of them ends up in the C. They are not marked
+    * as ghost because GenC rejects a witness that calls a ghost function. */
+  object Witnesses {
+    /** A zeroed bit array of `bytes` bytes. */
+    def bits(bytes: Int): BitArray = {
+      require(1 <= bytes && bytes <= 16)
+      BitArray(Array.fill(bytes)(0.toUByte), bytes << 3)
+    }.ensuring(res => res.valid && res.size == (bytes << 3))
+
+    def encoderState(): EncoderState =
+      EncoderState(8, 0, bits(1), bits(1), bits(1), bits(Layout.HistoryVectors), Layout.AllSlotsZero, 0, 0, 0.toUShort, bits(1), bits(1))
+
+    def decoderState(): DecoderState =
+      DecoderState(8, 0, bits(1), bits(1), 0, 0, bits(1), bits(1))
+  }
+
   object EncoderMut {
     /** Starts a stream: resets `st` to time step 0 with initial mask M_0 (blue book 4.1). Calling it again
       * restarts the stream.
@@ -429,9 +451,11 @@ object PocketImperative {
       * @param initialMask initial mask M_0, of `st.f` bits
       */
     @cCode.`export`
+    @checkSatPrecondition
     def encoderInit(st: EncoderState, initialMask: BitArray): Unit = {
       StaticChecks.require(initialMask.valid)
       require(initialMask.size == st.f)
+      requireWitness(encoderInit(Witnesses.encoderState(), Witnesses.bits(1)))
       ghostExpr(st.lemmaInvariant())
       st.t = 0
       st.lastInput.clear()
@@ -456,6 +480,7 @@ object PocketImperative {
       * @param out output buffer receiving o_t from bit 0; its size is the number of bits the call may write
       */
     @cCode.`export`
+    @checkSatPrecondition
     def encodeStep(
         st: EncoderState,
         input: BitArray,
@@ -470,6 +495,7 @@ object PocketImperative {
       require(0 <= robustnessT && robustnessT <= Layout.MaxR)
       require(st.t > robustnessT || (sendMaskFlag && uncompressedFlag)) // blue book 3.3.2 c) and d); exact, as t saturates above MaxR
       require(out.size <= Layout.maxOutputBits(Layout.MaxF))
+      requireWitness(encodeStep(Witnesses.encoderState(), Witnesses.bits(1), false, true, true, 0, Witnesses.bits(16)))
       0
     }.ensuring(res => out.valid && res <= out.size)
   }
@@ -481,7 +507,9 @@ object PocketImperative {
       * @param st decoder state, sized by the caller for its f; every non-scratch field is overwritten
       */
     @cCode.`export`
+    @checkSatPrecondition
     def decoderInit(st: DecoderState): Unit = {
+      requireWitness(decoderInit(Witnesses.decoderState()))
       ghostExpr(st.lemmaInvariant())
       st.t = 0
       st.lastInput.clear()
@@ -501,9 +529,11 @@ object PocketImperative {
       * @param out output buffer receiving I_t, of `st.f` bits
       */
     @cCode.`export`
+    @checkSatPrecondition
     def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int = {
       StaticChecks.require(packet.valid && out.valid)
       require(out.size == st.f)
+      requireWitness(decodeStep(Witnesses.decoderState(), Witnesses.bits(16), Witnesses.bits(1)))
       Errors.ErrMalformed
     }.ensuring(res => packet.valid && res <= packet.size)
   }

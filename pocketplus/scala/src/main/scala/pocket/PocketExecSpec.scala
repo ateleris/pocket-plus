@@ -999,7 +999,7 @@ object EncodeDecodeRoundTripProof {
     *
     * @return
     */
-  @ghost @inlineOnce @opaque
+  @ghost @inlineOnce @opaque @checkSatPrecondition
   def mainRoundTripTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(compressionParams.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
@@ -1025,7 +1025,7 @@ object EncodeDecodeRoundTripProof {
   })
 
 
-  @ghost @inlineOnce @opaque
+  @ghost @inlineOnce @opaque @checkSatPrecondition
   def mainStateSynchronizationTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(compressionParams.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
@@ -1046,7 +1046,7 @@ object EncodeDecodeRoundTripProof {
     decoderStateAfter == PocketExecSpec.decoderView(nextCs)
   })
 
-  @ghost @inlineOnce @opaque
+  @ghost @inlineOnce @opaque @checkSatPrecondition
   def traceRoundTripEncodingWithNoLossTheorem(compressionParams: CompressionState, inputTrace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
     require(inputTrace.size == ptTrace.size && inputTrace.size == ftTrace.size && inputTrace.size == rtTrace.size && inputTrace.size == robustnessTTrace.size)
     require(inputTrace.forall(it => it.size == compressionParams.f))
