@@ -16,10 +16,11 @@ import datastructure.arrays.BitArray
   *
   * Conventions:
   *  - Bit vectors and bit streams are [[datastructure.arrays.BitArray]]s: bits packed MSB first into
-  *    unsigned bytes (`uint8_t` in the generated C), with the list of booleans they stand for as ghost
-  *    state, which is what relates them to the vectors of the functional specification. A vector of F
-  *    bits takes `Layout.bytesPerVector(F)` bytes; the unused low bits of the last byte are not part
-  *    of the vector and are never read.
+  *    unsigned 32-bit words (`uint32_t` in the generated C), with the list of booleans they stand for as
+  *    ghost state, which is what relates them to the vectors of the functional specification. A vector
+  *    of F bits takes `Layout.wordsPerVector(F)` words; the unused low bits of the last word are not
+  *    part of the vector and are never read. The C API still takes vectors as bytes
+  *    (`Layout.bytesPerVector(F)` of them), which the shim packs into words.
   *  - A precondition written with `require` is also emitted by GenC as an `assert` in the C. One that
   *    mentions ghost state, such as the validity of a `BitArray`, is written with
   *    `StaticChecks.require` and only exists for the prover; so do the class invariants. `ensuring`
@@ -48,18 +49,25 @@ object PocketImperative {
     /** The decoder's loss counters saturate at 16 (green book 3.3.4.2). */
     val LossSaturation: Int = 16
 
-    /** Bytes needed to pack a vector of f bits. */
+    /** Bytes needed to pack a vector of f bits, the size of a vector in the C API. */
     @cCode.`export`
     def bytesPerVector(f: Int): Int = {
       require(1 <= f && f <= MaxF)
       (f + 7) >>> 3
     }.ensuring(res => 1 <= res && res <= 8192)
 
-    /** Bits of one slot of the change history: a vector of f bits padded to whole bytes, so that every
-      * slot starts on a byte boundary. Slot k starts at bit `k * bitsPerSlot(f)`. */
+    /** 32-bit words needed to pack a vector of f bits in a BitArray. */
+    @cCode.`export`
+    def wordsPerVector(f: Int): Int = {
+      require(1 <= f && f <= MaxF)
+      (f + BitArray.BitMask) >>> BitArray.WordShift
+    }.ensuring(res => 1 <= res && res <= 2048)
+
+    /** Bits of one slot of the change history: a vector of f bits padded to whole words, so that every
+      * slot starts on a word boundary. Slot k starts at bit `k * bitsPerSlot(f)`. */
     def bitsPerSlot(f: Int): Int = {
       require(1 <= f && f <= MaxF)
-      bytesPerVector(f) << 3
+      wordsPerVector(f) << BitArray.WordShift
     }.ensuring(res => f <= res && res <= 65536)
 
     /** Worst-case output vector length in bits, 9.5 * F + 44 (green book table 5-1). */
@@ -82,7 +90,7 @@ object PocketImperative {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
     require(0 <= i && i <= dst.size)
     decreases(dst.size - i)
-    requireWitness(copyBitsFrom(Witnesses.bits(1), Witnesses.bits(1), 0))
+    requireWitness(copyBitsFrom(Witnesses.bits(8), Witnesses.bits(8), 0))
     if (i < dst.size) {
       dst(i) = src(i)
       copyBitsFrom(src, dst, i + 1)
@@ -92,7 +100,7 @@ object PocketImperative {
   /** Copies `src` into `dst`, of the same size. */
   def copyBits(src: BitArray, dst: BitArray): Unit = {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
-    requireWitness(copyBits(Witnesses.bits(1), Witnesses.bits(1)))
+    requireWitness(copyBits(Witnesses.bits(8), Witnesses.bits(8)))
     copyBitsFrom(src, dst, 0)
   }.ensuring(_ => dst.valid && dst.size == old(dst).size)
 
@@ -137,7 +145,7 @@ object PocketImperative {
       require(1 <= k && k <= 30 && 0 <= pos && pos <= out.size - k && 0 <= rem && 0 <= half)
       StaticChecks.require(BigInt(half) == pow2(BigInt(k) - 1) && BigInt(rem) < pow2(BigInt(k)))
       decreases(k)
-      requireWitness(writeBitsFrom(Witnesses.bits(1), 0, 5, 3, 4))
+      requireWitness(writeBitsFrom(Witnesses.bits(8), 0, 5, 3, 4))
       @ghost val before = prefix(out, pos)
       val bit = rem >= half
       if (k > 1) {
@@ -159,7 +167,7 @@ object PocketImperative {
       StaticChecks.require(out.valid)
       require(1 <= n && n <= 30 && 0 <= pos && pos <= out.size - n && 0 <= value)
       StaticChecks.require(BigInt(value) < pow2(BigInt(n)))
-      requireWitness(writeBits(Witnesses.bits(1), 0, 5, 3))
+      requireWitness(writeBits(Witnesses.bits(8), 0, 5, 3))
       ghostExpr(lemmaShiftIsPow2(n - 1))
       writeBitsFrom(out, pos, value, n, 1 << (n - 1))
     }.ensuring(_ => out.valid && out.size == old(out).size &&
@@ -360,7 +368,7 @@ object PocketImperative {
     def writeRunLengthReversed(x: BitArray, out: BitArray, pos: Int): Int = {
       StaticChecks.require(x.valid && out.valid)
       require(x.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
-      requireWitness(writeRunLengthReversed(Witnesses.bits(1), Witnesses.bits(2), 0))
+      requireWitness(writeRunLengthReversed(Witnesses.bits(8), Witnesses.bits(16), 0))
       ghostExpr(lemmaPendingAll(x))
       writeRunLengthFrom(x, x.size, 0, out, pos)
     }.ensuring(res => x.valid && x.toList == old(x).toList && out.valid && out.size == old(out).size && (res == Errors.ErrCapacity || (
@@ -440,17 +448,17 @@ object PocketImperative {
     * the witnesses call these functions, so none of them ends up in the C. They are not marked as ghost because
     * GenC rejects a witness that calls a ghost function (epfl-lara/stainless#2026). */
   object Witnesses {
-    /** A zeroed bit array of `bytes` bytes. */
-    def bits(bytes: Int): BitArray = {
-      require(1 <= bytes && bytes <= 16)
-      BitArray(Array.fill(bytes)(0.toUByte), bytes << 3)
-    }.ensuring(res => res.valid && res.size == (bytes << 3))
+    /** A zeroed bit array of `n` bits, in as few words as hold them. */
+    def bits(n: Int): BitArray = {
+      require(1 <= n && n <= 512)
+      BitArray(Array.fill((n + BitArray.BitMask) >>> BitArray.WordShift)(0.toUInt), n)
+    }.ensuring(res => res.valid && res.size == n)
 
     def encoderState(): EncoderState =
-      EncoderState(8, 0, bits(1), bits(1), bits(1), bits(Layout.HistoryVectors), Layout.AllSlotsZero, 0, 0, 0.toUShort, bits(1), bits(1))
+      EncoderState(8, 0, bits(8), bits(8), bits(8), bits(Layout.HistoryVectors * BitArray.WordBits), Layout.AllSlotsZero, 0, 0, 0.toUShort, bits(8), bits(8))
 
     def decoderState(): DecoderState =
-      DecoderState(8, 0, bits(1), bits(1), 0, 0, bits(1), bits(1))
+      DecoderState(8, 0, bits(8), bits(8), 0, 0, bits(8), bits(8))
   }
 
   object EncoderMut {
@@ -464,7 +472,7 @@ object PocketImperative {
     def encoderInit(st: EncoderState, initialMask: BitArray): Unit = {
       StaticChecks.require(initialMask.valid)
       require(initialMask.size == st.f)
-      requireWitness(encoderInit(Witnesses.encoderState(), Witnesses.bits(1)))
+      requireWitness(encoderInit(Witnesses.encoderState(), Witnesses.bits(8)))
       ghostExpr(st.lemmaInvariant())
       st.t = 0
       st.lastInput.clear()
@@ -503,7 +511,7 @@ object PocketImperative {
       require(0 <= robustnessT && robustnessT <= Layout.MaxR)
       require(st.t > robustnessT || (sendMaskFlag && uncompressedFlag)) // blue book 3.3.2 c) and d); exact, as t saturates above MaxR
       require(out.size <= Layout.maxOutputBits(Layout.MaxF))
-      requireWitness(encodeStep(Witnesses.encoderState(), Witnesses.bits(1), false, true, true, 0, Witnesses.bits(16)))
+      requireWitness(encodeStep(Witnesses.encoderState(), Witnesses.bits(8), false, true, true, 0, Witnesses.bits(128)))
       0
     }.ensuring(res => out.valid && res <= out.size)
   }
@@ -539,7 +547,7 @@ object PocketImperative {
     def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int = {
       StaticChecks.require(packet.valid && out.valid)
       require(out.size == st.f)
-      requireWitness(decodeStep(Witnesses.decoderState(), Witnesses.bits(16), Witnesses.bits(1)))
+      requireWitness(decodeStep(Witnesses.decoderState(), Witnesses.bits(128), Witnesses.bits(8)))
       Errors.ErrMalformed
     }.ensuring(res => packet.valid && res <= packet.size)
   }

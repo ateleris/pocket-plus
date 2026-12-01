@@ -47,6 +47,9 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
 static const int32_t MaxF = 65535;
 static const int32_t ErrMalformed = -2;
 static const int32_t MaxR = 7;
+static const int32_t WordShift = 5;
+static const uint32_t Msb = 1U << 31U;
+static const int32_t BitMask = 31;
 static const uint8_t AllSlotsZero = 127;
 static const int32_t ErrCapacity = -1;
 
@@ -54,8 +57,8 @@ static const int32_t ErrCapacity = -1;
 /* ----------------------- function definitions ----- */
 
 static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i) {
-    uint8_t byte = thiss->data.data[(int32_t)(((uint32_t)i) >> 3)];
-    return (byte & 128 >> ((uint8_t)((uint32_t)(i & 7)))) != 0;
+    uint32_t word = thiss->data.data[(int32_t)(((uint32_t)i) >> WordShift)];
+    return (word & Msb >> ((uint32_t)(i & BitMask))) != 0U;
 }
 
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f) {
@@ -72,7 +75,7 @@ static void clearFrom(BitArray* thiss, int32_t k) {
     int32_t k_0 = k;
     label_0: ;
         if (k_0 < thiss_0->data.length) {
-            thiss_0->data.data[k_0] = 0;
+            thiss_0->data.data[k_0] = 0U;
             BitArray* thiss_0_0 = thiss_0;
             int32_t k_0_0 = k_0 + 1;
             thiss_0 = thiss_0_0;
@@ -176,16 +179,21 @@ static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss) {
 }
 
 static void update(BitArray* thiss, int32_t i, bool v) {
-    int32_t byteIndex = (int32_t)(((uint32_t)i) >> 3);
-    uint8_t mask = 128 >> ((uint8_t)((uint32_t)(i & 7)));
-    uint8_t byte = thiss->data.data[byteIndex];
-    uint8_t newByte;
+    int32_t wordIndex = (int32_t)(((uint32_t)i) >> WordShift);
+    uint32_t mask = Msb >> ((uint32_t)(i & BitMask));
+    uint32_t word = thiss->data.data[wordIndex];
+    uint32_t newWord;
     if (v) {
-        newByte = byte | mask;
+        newWord = word | mask;
     } else {
-        newByte = byte & ((uint8_t)(~mask));
+        newWord = word & ~mask;
     }
-    thiss->data.data[byteIndex] = newByte;
+    thiss->data.data[wordIndex] = newWord;
+}
+
+STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f) {
+    assert((1 <= f && f <= MaxF));
+    return (int32_t)(((uint32_t)(f + BitMask)) >> WordShift);
 }
 
 static void writeBit(BitArray* out, int32_t pos, bool b) {
@@ -258,8 +266,8 @@ static int32_t writeCount(BitArray* out, int32_t pos, int32_t a) {
 }
 
 static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray* out, int32_t pos) {
-    int32_t pos_1 = pos;
     BitArray* x_0 = x;
+    int32_t pos_1 = pos;
     BitArray* out_1 = out;
     int32_t n_0 = n;
     int32_t run_0 = run;

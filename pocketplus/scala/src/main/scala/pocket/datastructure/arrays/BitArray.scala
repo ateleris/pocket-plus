@@ -9,25 +9,27 @@ import datastructure.Utils
 
 
 /**
-  * Represents a bit array, underlined by an array of unsigned bytes (`uint8_t` in the generated C). The specification is given by a list
+  * Represents a bit array, underlined by an array of unsigned 32-bit words (`uint32_t` in the generated C). The specification is given by a list
   * of booleans, `toList`, which is a ghost projection of the content of the array (as `map` in bolts' MutableLongMap), not a stored field.
-  * The case class carries the size of the array, as it might not be a multiple of 8. If the size is not a multiple of 8, the last bits of the last byte are ignored.
-  * Bits are packed MSB first: bit i of the list is bit 7 - i % 8 of byte i / 8, i.e., the one selected by the mask 0x80 >>> (i % 8).
-  * The executable code computes these indexes as i >>> 3 and i & 7: divisions only appear in ghost code.
+  * The case class carries the size of the array, as it might not be a multiple of 32. If the size is not a multiple of 32, the last bits of the last word are ignored.
+  * Bits are packed MSB first: bit i of the list is bit 31 - i % 32 of word i / 32, i.e., the one selected by the mask Msb >>> (i % 32).
+  * The executable code computes these indexes as i >>> WordShift and i & BitMask: divisions only appear in ghost code. The
+  * constants are in the companion object.
   * The class has no ghost field: the specification (`toList` and `_size`) is computed from the executable state.
   *
   * @param data
   * @param isize
   */
-case class BitArray(private val data: Array[UByte], private var isize: Int) {
+case class BitArray(private val data: Array[UInt], private var isize: Int) {
+  import BitArray.{WordBits, WordShift, BitMask, Msb}
 
   /** The size as a BigInt, for the specification. */
   @ghost @pure def _size: BigInt = BigInt(isize)
 
   // Links the size with the actual size of the array.
   @ghost @pure def valid: Boolean = {
-    data.length <= Int.MaxValue / 8 &&
-    0 <= _size && _size <= 8 * BigInt(data.length)
+    data.length <= Int.MaxValue / WordBits &&
+    0 <= _size && _size <= WordBits * BigInt(data.length)
   }
 
   /** The abstract content of the bit array: its first `_size` bits. */
@@ -55,8 +57,8 @@ case class BitArray(private val data: Array[UByte], private var isize: Int) {
       BitArray.lemmaBitIndexInBounds(BigInt(i), data.length)
       BitArray.lemmaBitsFromApply(data, 0, _size, BigInt(i))
     })
-    val byte = data(i >>> 3)
-    (byte & (0x80.toUByte >>> (i & 7).toUByte)) != 0.toUByte
+    val word = data(i >>> WordShift)
+    (word & (Msb >>> (i & BitMask).toUInt)) != 0.toUInt
   }.ensuring(res => valid && res == toList(BigInt(i)))
 
   @ghost def apply(ii: BigInt): Boolean = {
@@ -64,8 +66,8 @@ case class BitArray(private val data: Array[UByte], private var isize: Int) {
     require(ii >= 0 && ii < _size)
     BitArray.lemmaBitIndexInBounds(ii, data.length)
     BitArray.lemmaBitsFromApply(data, 0, _size, ii)
-    val byte = data((ii / 8).toInt)
-    (byte & (0x80.toUByte >>> (ii % 8).toInt.toUByte)) != 0.toUByte
+    val word = data((ii / WordBits).toInt)
+    (word & (Msb >>> (ii % WordBits).toInt.toUInt)) != 0.toUInt
   }.ensuring(res => valid && res == toList(ii))
 
   def update(i: Int, v: Boolean): Unit = {
@@ -79,12 +81,12 @@ case class BitArray(private val data: Array[UByte], private var isize: Int) {
       BitArray.lemmaBitIndexInBounds(BigInt(i), data.length)
     })
     @ghost val oldList = toList
-    val byteIndex = i >>> 3
-    val mask = 0x80.toUByte >>> (i & 7).toUByte
-    val byte = data(byteIndex)
-    val newByte = if (v) byte | mask else byte & ~mask
-    ghostExpr(BitArray.lemmaBitsFromUpdated(data, 0, _size, BigInt(i), v, newByte))
-    data(byteIndex) = newByte
+    val wordIndex = i >>> WordShift
+    val mask = Msb >>> (i & BitMask).toUInt
+    val word = data(wordIndex)
+    val newWord = if (v) word | mask else word & ~mask
+    ghostExpr(BitArray.lemmaBitsFromUpdated(data, 0, _size, BigInt(i), v, newWord))
+    data(wordIndex) = newWord
     ghostExpr(assert(toList == oldList.updated(BigInt(i), v)))
   }.ensuring(_ => valid && old(this).toList.updated(BigInt(i), v) == toList)
 
@@ -101,27 +103,27 @@ case class BitArray(private val data: Array[UByte], private var isize: Int) {
       BitArray.lemmaBitIndexInBounds(ii, data.length)
     })
     @ghost val oldList = toList
-    val byteIndex = i >>> 3
-    val mask = 0x80.toUByte >>> (i & 7).toUByte
-    val byte = data(byteIndex)
-    val newByte = if (v) byte | mask else byte & ~mask
-    ghostExpr(BitArray.lemmaBitsFromUpdated(data, 0, _size, ii, v, newByte))
-    data(byteIndex) = newByte
+    val wordIndex = i >>> WordShift
+    val mask = Msb >>> (i & BitMask).toUInt
+    val word = data(wordIndex)
+    val newWord = if (v) word | mask else word & ~mask
+    ghostExpr(BitArray.lemmaBitsFromUpdated(data, 0, _size, ii, v, newWord))
+    data(wordIndex) = newWord
     ghostExpr(assert(toList == oldList.updated(ii, v)))
   }.ensuring(_ => valid && old(this).toList.updated(ii, v) == toList)
 
-  /** Zeroes the bytes from index k on. GenC compiles the tail call to a jump, so there is no recursion in the
+  /** Zeroes the words from index k on. GenC compiles the tail call to a jump, so there is no recursion in the
     * generated C. */
   private def clearFrom(k: Int): Unit = {
     require(0 <= k && k <= data.length)
     decreases(data.length - k)
     if (k < data.length) {
-      data(k) = 0.toUByte
+      data(k) = 0.toUInt
       clearFrom(k + 1)
     }
   }.ensuring(_ => data == BitArray.zeroedFrom(old(this).data, k) && isize == old(this).isize && _size == old(this)._size)
 
-  /** Sets every bit to zero, a byte at a time. The bits of the last byte past the size are zeroed as well. */
+  /** Sets every bit to zero, a word at a time. The bits of the last word past the size are zeroed as well. */
   def clear(): Unit = {
     require(valid)
     @ghost val data0 = snapshot(data)
@@ -131,122 +133,131 @@ case class BitArray(private val data: Array[UByte], private var isize: Int) {
 }
 
 object BitArray {
+  /** Bits in a word of the array. An inline val, so that the code and the proofs use the literal. */
+  inline val WordBits = 32
+  /** log2(WordBits): bit i is in word i >>> WordShift. */
+  inline val WordShift = 5
+  /** WordBits - 1: bit i is at position i & BitMask of its word, counting from the MSB. */
+  inline val BitMask = 31
+  /** The most significant bit of a word: the mask of position 0, that of position k is Msb >>> k. */
+  val Msb: UInt = 1.toUInt << 31.toUInt
+
   @ghost @pure def bitIndex(i: BigInt): (BigInt, BigInt) = {
-    i / 8 -> i % 8
+    i / WordBits -> i % WordBits
   }
   /** Bit i of the array, MSB first. */
-  @ghost @pure def bitAt(array: Array[UByte], i: BigInt): Boolean = {
-    require(0 <= i && i < 8 * BigInt(array.length))
+  @ghost @pure def bitAt(array: Array[UInt], i: BigInt): Boolean = {
+    require(0 <= i && i < WordBits * BigInt(array.length))
     lemmaBitIndexInBounds(i, array.length)
-    (array((i / 8).toInt) & (0x80.toUByte >>> (i % 8).toInt.toUByte)) != 0.toUByte
+    (array((i / WordBits).toInt) & (Msb >>> (i % WordBits).toInt.toUInt)) != 0.toUInt
   }
 
   /** The bits of the array from index `from` to `_size`, as a list. */
-  @ghost @pure def bitsFrom(array: Array[UByte], from: BigInt, _size: BigInt): List[Boolean] = {
-    require(0 <= from && from <= _size && _size <= 8 * BigInt(array.length))
+  @ghost @pure def bitsFrom(array: Array[UInt], from: BigInt, _size: BigInt): List[Boolean] = {
+    require(0 <= from && from <= _size && _size <= WordBits * BigInt(array.length))
     decreases(_size - from)
     if from == _size then Nil[Boolean]()
     else Cons(bitAt(array, from), bitsFrom(array, from + 1, _size))
   }.ensuring(res => res.size == _size - from)
 
   @ghost @opaque @inlineOnce
-  def lemmaBitsFromApply(array: Array[UByte], from: BigInt, _size: BigInt, i: BigInt): Unit = {
-    require(0 <= from && from <= i && i < _size && _size <= 8 * BigInt(array.length))
+  def lemmaBitsFromApply(array: Array[UInt], from: BigInt, _size: BigInt, i: BigInt): Unit = {
+    require(0 <= from && from <= i && i < _size && _size <= WordBits * BigInt(array.length))
     decreases(i - from)
     if (from < i) {
       lemmaBitsFromApply(array, from + 1, _size, i)
     }
   }.ensuring(_ => bitsFrom(array, from, _size)(i - from) == bitAt(array, i))
 
-  /** The array with the bytes from index k on set to zero: the functional model of `clearFrom`, whose postcondition
+  /** The array with the words from index k on set to zero: the functional model of `clearFrom`, whose postcondition
     * it states. The base case returns a copy because a recursive function may not return its array parameter itself. */
-  @ghost @pure def zeroedFrom(array: Array[UByte], k: Int): Array[UByte] = {
+  @ghost @pure def zeroedFrom(array: Array[UInt], k: Int): Array[UInt] = {
     require(0 <= k && k <= array.length)
     decreases(array.length - k)
-    if (k == array.length) freshCopy(array) else zeroedFrom(array.updated(k, 0.toUByte), k + 1)
+    if (k == array.length) freshCopy(array) else zeroedFrom(array.updated(k, 0.toUInt), k + 1)
   }.ensuring(res => res.length == array.length)
 
-  /** In the array zeroed from index k on, a byte is zero from k on and unchanged before. */
+  /** In the array zeroed from index k on, a word is zero from k on and unchanged before. */
   @ghost @opaque @inlineOnce
-  def lemmaZeroedFromApply(array: Array[UByte], k: Int, j: Int): Unit = {
+  def lemmaZeroedFromApply(array: Array[UInt], k: Int, j: Int): Unit = {
     require(0 <= k && k <= array.length && 0 <= j && j < array.length)
     decreases(array.length - k)
     if (k < array.length) {
-      lemmaZeroedFromApply(array.updated(k, 0.toUByte), k + 1, j)
+      lemmaZeroedFromApply(array.updated(k, 0.toUInt), k + 1, j)
     }
-  }.ensuring(_ => zeroedFrom(array, k)(j) == (if (j >= k) 0.toUByte else array(j)))
+  }.ensuring(_ => zeroedFrom(array, k)(j) == (if (j >= k) 0.toUInt else array(j)))
 
-  /** The bits of an array zeroed from its first byte are all false. */
+  /** The bits of an array zeroed from its first word are all false. */
   @ghost @opaque @inlineOnce
-  def lemmaBitsFromZeroed(array: Array[UByte], from: BigInt, _size: BigInt): Unit = {
-    require(0 <= from && from <= _size && _size <= 8 * BigInt(array.length))
+  def lemmaBitsFromZeroed(array: Array[UInt], from: BigInt, _size: BigInt): Unit = {
+    require(0 <= from && from <= _size && _size <= WordBits * BigInt(array.length))
     decreases(_size - from)
     if (from < _size) {
       lemmaBitIndexInBounds(from, array.length)
-      lemmaZeroedFromApply(array, 0, (from / 8).toInt)
+      lemmaZeroedFromApply(array, 0, (from / WordBits).toInt)
       lemmaBitsFromZeroed(array, from + 1, _size)
     }
   }.ensuring(_ => bitsFrom(zeroedFrom(array, 0), from, _size) == List.fill(_size - from)(false))
 
-  /** Setting (v) or clearing (!v) bit b of a byte, counting from the MSB, changes bit b only. */
+  /** Setting (v) or clearing (!v) bit b of a word, counting from the MSB, changes bit b only. */
   @ghost @opaque @inlineOnce
-  def lemmaSetBit(byte: UByte, b: Int, c: Int, v: Boolean): Unit = {
-    require(0 <= b && b < 8 && 0 <= c && c < 8)
+  def lemmaSetBit(word: UInt, b: Int, c: Int, v: Boolean): Unit = {
+    require(0 <= b && b < WordBits && 0 <= c && c < WordBits)
   }.ensuring(_ =>
-    (((if (v) byte | (0x80.toUByte >>> b.toUByte) else byte & ~(0x80.toUByte >>> b.toUByte)) & (0x80.toUByte >>> c.toUByte)) != 0.toUByte) == (if (b == c) v else (byte & (0x80.toUByte >>> c.toUByte)) != 0.toUByte)
+    (((if (v) word | (Msb >>> b.toUInt) else word & ~(Msb >>> b.toUInt)) & (Msb >>> c.toUInt)) != 0.toUInt) == (if (b == c) v else (word & (Msb >>> c.toUInt)) != 0.toUInt)
   )
 
   @ghost @pure @inline def bitIndexInBounds(i: BigInt, length: Int): Boolean = {
-    0 <= i / 8 && i / 8 < BigInt(length) && 0 <= (i / 8).toInt && (i / 8).toInt < length &&
-    0 <= i % 8 && i % 8 < 8 && 0 <= (i % 8).toInt && (i % 8).toInt < 8
+    0 <= i / WordBits && i / WordBits < BigInt(length) && 0 <= (i / WordBits).toInt && (i / WordBits).toInt < length &&
+    0 <= i % WordBits && i % WordBits < WordBits && 0 <= (i % WordBits).toInt && (i % WordBits).toInt < WordBits
   }
 
-  /** For a non-negative index, the Int byte and bit index computations agree with the BigInt ones, and the shift
+  /** For a non-negative index, the Int word and bit index computations agree with the BigInt ones, and the shift
     * and mask that the executable code uses instead of a division (R-PERF-03) compute the same indexes. */
   @ghost @opaque @inlineOnce
   def lemmaIntBitIndex(i: Int): Unit = {
     require(i >= 0)
   }.ensuring(_ =>
-    BigInt(i / 8) == BigInt(i) / 8 && BigInt(i % 8) == BigInt(i) % 8 && (BigInt(i) / 8).toInt == i / 8 && (BigInt(i) % 8).toInt == i % 8 &&
-    (i >>> 3) == i / 8 && (i & 7) == i % 8
+    BigInt(i / WordBits) == BigInt(i) / WordBits && BigInt(i % WordBits) == BigInt(i) % WordBits && (BigInt(i) / WordBits).toInt == i / WordBits && (BigInt(i) % WordBits).toInt == i % WordBits &&
+    (i >>> WordShift) == i / WordBits && (i & BitMask) == i % WordBits
   )
 
   @ghost @opaque @inlineOnce
   def lemmaBitIndexInBounds(i: BigInt, length: Int): Unit = {
-    require(0 <= i && i < 8 * BigInt(length))
-    assert(0 <= i / 8 && i / 8 < BigInt(length))
-    Utils.lemmaToIntBigIntConversionBothDirections(i / 8, length)
-    Utils.lemmaToIntBigIntConversionBothDirections(i / 8, 0)
-    Utils.lemmaToIntBigIntConversionBothDirections(i % 8, 8)
-    Utils.lemmaToIntBigIntConversionBothDirections(i % 8, 0)
+    require(0 <= i && i < WordBits * BigInt(length))
+    assert(0 <= i / WordBits && i / WordBits < BigInt(length))
+    Utils.lemmaToIntBigIntConversionBothDirections(i / WordBits, length)
+    Utils.lemmaToIntBigIntConversionBothDirections(i / WordBits, 0)
+    Utils.lemmaToIntBigIntConversionBothDirections(i % WordBits, WordBits)
+    Utils.lemmaToIntBigIntConversionBothDirections(i % WordBits, 0)
   }.ensuring(_ => bitIndexInBounds(i, length))
 
-  /** Replacing the byte holding bit i by newByte, i.e., that byte with bit i set to v, changes bit i only. */
+  /** Replacing the word holding bit i by newWord, i.e., that word with bit i set to v, changes bit i only. */
   @ghost @opaque @inlineOnce
-  def lemmaUpdatedBit(array: Array[UByte], i: BigInt, v: Boolean, newByte: UByte, j: BigInt): Unit = {
+  def lemmaUpdatedBit(array: Array[UInt], i: BigInt, v: Boolean, newWord: UInt, j: BigInt): Unit = {
     require(bitIndexInBounds(i, array.length) && bitIndexInBounds(j, array.length))
-    require(newByte == (if (v) array((i / 8).toInt) | (0x80.toUByte >>> (i % 8).toInt.toUByte) else array((i / 8).toInt) & ~(0x80.toUByte >>> (i % 8).toInt.toUByte)))
-    lemmaSetBit(array((i / 8).toInt), (i % 8).toInt, (j % 8).toInt, v)
-    Utils.compareBigIntPreservedByToInt(j / 8, i / 8)
-    Utils.compareBigIntPreservedByToInt(j % 8, i % 8)
-    assert((j == i) == (j / 8 == i / 8 && j % 8 == i % 8))
+    require(newWord == (if (v) array((i / WordBits).toInt) | (Msb >>> (i % WordBits).toInt.toUInt) else array((i / WordBits).toInt) & ~(Msb >>> (i % WordBits).toInt.toUInt)))
+    lemmaSetBit(array((i / WordBits).toInt), (i % WordBits).toInt, (j % WordBits).toInt, v)
+    Utils.compareBigIntPreservedByToInt(j / WordBits, i / WordBits)
+    Utils.compareBigIntPreservedByToInt(j % WordBits, i % WordBits)
+    assert((j == i) == (j / WordBits == i / WordBits && j % WordBits == i % WordBits))
   }.ensuring(_ =>
-    ((array.updated((i / 8).toInt, newByte)((j / 8).toInt) & (0x80.toUByte >>> (j % 8).toInt.toUByte)) != 0.toUByte) ==
-      (if (j == i) v else (array((j / 8).toInt) & (0x80.toUByte >>> (j % 8).toInt.toUByte)) != 0.toUByte)
+    ((array.updated((i / WordBits).toInt, newWord)((j / WordBits).toInt) & (Msb >>> (j % WordBits).toInt.toUInt)) != 0.toUInt) ==
+      (if (j == i) v else (array((j / WordBits).toInt) & (Msb >>> (j % WordBits).toInt.toUInt)) != 0.toUInt)
   )
 
-  /** Setting bit i of the array to v in the byte holding it, i.e., replacing that byte by newByte, updates the bits at i only. */
+  /** Setting bit i of the array to v in the word holding it, i.e., replacing that word by newWord, updates the bits at i only. */
   @ghost @opaque @inlineOnce
-  def lemmaBitsFromUpdated(array: Array[UByte], from: BigInt, _size: BigInt, i: BigInt, v: Boolean, newByte: UByte): Unit = {
-    require(0 <= from && from <= _size && _size <= 8 * BigInt(array.length))
+  def lemmaBitsFromUpdated(array: Array[UInt], from: BigInt, _size: BigInt, i: BigInt, v: Boolean, newWord: UInt): Unit = {
+    require(0 <= from && from <= _size && _size <= WordBits * BigInt(array.length))
     require(0 <= i && i < _size && bitIndexInBounds(i, array.length))
-    require(newByte == (if (v) array((i / 8).toInt) | (0x80.toUByte >>> (i % 8).toInt.toUByte) else array((i / 8).toInt) & ~(0x80.toUByte >>> (i % 8).toInt.toUByte)))
+    require(newWord == (if (v) array((i / WordBits).toInt) | (Msb >>> (i % WordBits).toInt.toUInt) else array((i / WordBits).toInt) & ~(Msb >>> (i % WordBits).toInt.toUInt)))
     decreases(_size - from)
     if (from < _size) {
       lemmaBitIndexInBounds(from, array.length)
-      lemmaUpdatedBit(array, i, v, newByte, from)
-      lemmaBitsFromUpdated(array, from + 1, _size, i, v, newByte)
-      val newArray = array.updated((i / 8).toInt, newByte)
+      lemmaUpdatedBit(array, i, v, newWord, from)
+      lemmaBitsFromUpdated(array, from + 1, _size, i, v, newWord)
+      val newArray = array.updated((i / WordBits).toInt, newWord)
       val h = bitAt(array, from)
       val t = bitsFrom(array, from + 1, _size)
       val newT = bitsFrom(newArray, from + 1, _size)
@@ -264,7 +275,7 @@ object BitArray {
       }
     }
   }.ensuring(_ =>
-    bitsFrom(array.updated((i / 8).toInt, newByte), from, _size) ==
+    bitsFrom(array.updated((i / WordBits).toInt, newWord), from, _size) ==
       (if (from <= i) bitsFrom(array, from, _size).updated(i - from, v) else bitsFrom(array, from, _size))
   )
 }
