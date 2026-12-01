@@ -49,7 +49,6 @@ object PocketImperative {
 
     /** Bytes needed to pack a vector of f bits. */
     @cCode.`export`
-    @checkSatPrecondition
     def bytesPerVector(f: Int): Int = {
       require(1 <= f && f <= MaxF)
       (f + 7) >>> 3
@@ -64,7 +63,6 @@ object PocketImperative {
 
     /** Worst-case output vector length in bits, 9.5 * F + 44 (green book table 5-1). */
     @cCode.`export`
-    @checkSatPrecondition
     def maxOutputBits(f: Int): Int = {
       require(1 <= f && f <= MaxF)
       ((19 * f + 1) >>> 1) + 44
@@ -136,6 +134,7 @@ object PocketImperative {
       require(1 <= k && k <= 30 && 0 <= pos && pos <= out.size - k && 0 <= rem && 0 <= half)
       StaticChecks.require(BigInt(half) == pow2(BigInt(k) - 1) && BigInt(rem) < pow2(BigInt(k)))
       decreases(k)
+      requireWitness(writeBitsFrom(Witnesses.bits(1), 0, 5, 3, 4))
       @ghost val before = prefix(out, pos)
       val bit = rem >= half
       if (k > 1) {
@@ -157,6 +156,7 @@ object PocketImperative {
       StaticChecks.require(out.valid)
       require(1 <= n && n <= 30 && 0 <= pos && pos <= out.size - n && 0 <= value)
       StaticChecks.require(BigInt(value) < pow2(BigInt(n)))
+      requireWitness(writeBits(Witnesses.bits(1), 0, 5, 3))
       ghostExpr(lemmaShiftIsPow2(n - 1))
       writeBitsFrom(out, pos, value, n, 1 << (n - 1))
     }.ensuring(_ => out.valid && out.size == old(out).size &&
@@ -353,7 +353,6 @@ object PocketImperative {
       * Exported for now only so that the generated C of the basic encoding functions shows in the diffs: nothing
       * calls it from C, and the export goes away once encodeStep uses it. */
     @cCode.`export`
-    @checkSatPrecondition
     def writeRunLengthReversed(x: BitArray, out: BitArray, pos: Int): Int = {
       StaticChecks.require(x.valid && out.valid)
       require(x.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
@@ -432,10 +431,10 @@ object PocketImperative {
     def lemmaInvariant(): Unit = {}.ensuring(_ => decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
   }
 
-  /** Concrete values for the witnesses of the entry points, for vectors of 8 bits. Stainless checks that they
-    * satisfy the invariants of the states and the preconditions of the entry points, which shows that these can
-    * be satisfied. Only the witnesses call these functions, so none of them ends up in the C. They are not marked
-    * as ghost because GenC rejects a witness that calls a ghost function. */
+  /** Concrete values for the witnesses, for vectors of 8 bits. Stainless checks that they satisfy the invariants of
+    * the states and the preconditions of the functions that use them, which shows that these can be satisfied. Only
+    * the witnesses call these functions, so none of them ends up in the C. They are not marked as ghost because
+    * GenC rejects a witness that calls a ghost function (epfl-lara/stainless#2026). */
   object Witnesses {
     /** A zeroed bit array of `bytes` bytes. */
     def bits(bytes: Int): BitArray = {
@@ -458,7 +457,6 @@ object PocketImperative {
       * @param initialMask initial mask M_0, of `st.f` bits
       */
     @cCode.`export`
-    @checkSatPrecondition
     def encoderInit(st: EncoderState, initialMask: BitArray): Unit = {
       StaticChecks.require(initialMask.valid)
       require(initialMask.size == st.f)
@@ -487,7 +485,6 @@ object PocketImperative {
       * @param out output buffer receiving o_t from bit 0; its size is the number of bits the call may write
       */
     @cCode.`export`
-    @checkSatPrecondition
     def encodeStep(
         st: EncoderState,
         input: BitArray,
@@ -514,7 +511,6 @@ object PocketImperative {
       * @param st decoder state, sized by the caller for its f; every non-scratch field is overwritten
       */
     @cCode.`export`
-    @checkSatPrecondition
     def decoderInit(st: DecoderState): Unit = {
       requireWitness(decoderInit(Witnesses.decoderState()))
       ghostExpr(st.lemmaInvariant())
@@ -536,7 +532,6 @@ object PocketImperative {
       * @param out output buffer receiving I_t, of `st.f` bits
       */
     @cCode.`export`
-    @checkSatPrecondition
     def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int = {
       StaticChecks.require(packet.valid && out.valid)
       require(out.size == st.f)

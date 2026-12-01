@@ -56,11 +56,11 @@ run, `python -m pocketplus.verify --timeout=10` passes any Stainless option thro
 `POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are checked at once (default 4; CI uses 1, see
 `verify.py`).
 
-`scala/stainless.conf` also sets `sat-precond = annotated`: for the functions annotated with
-`@checkSatPrecondition` (the theorems of the specification and the entry points of the codec),
-Stainless checks that some values satisfy their preconditions, so that a contract that nothing can
-satisfy does not pass as proved. The entry points that take bit arrays or a state give such values
-themselves, with `requireWitness`, which Stainless then only has to check.
+`scala/stainless.conf` also sets `sat-precond = all`: for every function, Stainless checks that some
+values satisfy its preconditions, so that a contract that nothing can satisfy does not pass as
+proved. Where the solvers do not find such values in reasonable time, typically for functions that
+take bit arrays or a whole state, the function gives them itself with `requireWitness`, which
+Stainless then only has to check.
 
 ## Build / test (command line, Windows)
 
