@@ -77,16 +77,23 @@ object PocketImperative {
     val ErrArgument: Int = -3  // an argument is out of range or inconsistent with the state
   }
 
+  /** Copies the bits of `src` from bit i on into `dst`, of the same size. */
+  def copyBitsFrom(src: BitArray, dst: BitArray, i: Int): Unit = {
+    StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
+    require(0 <= i && i <= dst.size)
+    decreases(dst.size - i)
+    requireWitness(copyBitsFrom(Witnesses.bits(1), Witnesses.bits(1), 0))
+    if (i < dst.size) {
+      dst(i) = src(i)
+      copyBitsFrom(src, dst, i + 1)
+    }
+  }.ensuring(_ => dst.valid && dst.size == old(dst).size)
+
   /** Copies `src` into `dst`, of the same size. */
   def copyBits(src: BitArray, dst: BitArray): Unit = {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
-    val n = dst.size
-    var i = 0
-    (while (i < n) {
-      decreases(n - i)
-      dst(i) = src(i)
-      i += 1
-    }).invariant(0 <= i && i <= n && src.valid && src.size == n && dst.valid && dst.size == n)
+    requireWitness(copyBits(Witnesses.bits(1), Witnesses.bits(1)))
+    copyBitsFrom(src, dst, 0)
   }.ensuring(_ => dst.valid && dst.size == old(dst).size)
 
   /** The basic encoding functions (blue book 5.2), written into a bit array. Each function writes from a position of
