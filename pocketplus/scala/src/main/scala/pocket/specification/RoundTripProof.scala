@@ -292,11 +292,11 @@ object EncodeDecodeRoundTripProof {
     vtBits: List[Boolean], afterVt: List[Boolean], vt: BigInt,
     et: List[Boolean], afterEt: List[Boolean], kt: List[Boolean], afterKt: List[Boolean], ct: List[Boolean], afterCt: List[Boolean],
     dt: Boolean, afterHt: List[Boolean], ft: Boolean, diffSize: BigInt, diffEncoded: List[Boolean], afterQt: List[Boolean], ut: List[Boolean], selector: List[Boolean]): Unit = {
-    require(xtSize == BasicEncodingFunctions.runLengthEncodingSize(ot, st.f) && xtSize != -1)
+    require(xtSize == RunLengthEncDec.runLengthEncodingSize(ot, st.f) && xtSize != -1)
     require(ot.splitAtIndex(xtSize) == (xtEncoded, afterXt))
-    require(xt == BasicEncodingFunctions.runLengthDecode(xtEncoded, st.f))
+    require(xt == RunLengthEncDec.runLengthDecode(xtEncoded, st.f))
     require(afterXt.size >= 4 && afterXt.splitAtIndex(4) == (vtBits, afterVt) && vtBits.size == 4)
-    require(vt == BasicEncodingFunctions.decodeNBits(vtBits))
+    require(vt == RunLengthEncDec.decodeNBits(vtBits))
     require({
       val etSize: BigInt = if vt == 0 || isAllZero(xt) then 0 else 1
       afterVt.size >= etSize && afterVt.splitAtIndex(etSize) == (et, afterEt)
@@ -315,7 +315,7 @@ object EncodeDecodeRoundTripProof {
         xor(st.mtMinusOne, xt.reverse)
       else {
         val yt: List[Boolean] = if et == List(true) then kt else List.fill(hammingWeight(xt))(false)
-        not(BasicEncodingFunctions.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse
+        not(RunLengthEncDec.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse
       }
     ))
     require(
@@ -323,18 +323,18 @@ object EncodeDecodeRoundTripProof {
       else !afterHt.isEmpty && (
         if afterHt.head == false then !ft && mt == mtFromHt && afterQt == afterHt.tail
         else ft
-          && diffSize == BasicEncodingFunctions.runLengthEncodingSize(afterHt.tail, st.f) && diffSize != -1
+          && diffSize == RunLengthEncDec.runLengthEncodingSize(afterHt.tail, st.f) && diffSize != -1
           && afterHt.tail.splitAtIndex(diffSize) == (diffEncoded, afterQt)
-          && mt == maskFromDiff(BasicEncodingFunctions.runLengthDecode(diffEncoded, st.f).reverse)
+          && mt == maskFromDiff(RunLengthEncDec.runLengthDecode(diffEncoded, st.f).reverse)
       )
     )
     require(dt || !afterQt.isEmpty)
     require(ut == (if dt then afterQt else afterQt.tail))
     require(
-      if !dt && afterQt.head then !ut.isEmpty && BasicEncodingFunctions.countDecodePrefix(ut) == (st.f, it) && it.size == st.f
+      if !dt && afterQt.head then !ut.isEmpty && RunLengthEncDec.countDecodePrefix(ut) == (st.f, it) && it.size == st.f
       else selector == (if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt)
         && ut.size == hammingWeight(selector)
-        && BasicEncodingFunctions.bitInsertionFunction(st.itMinusOne, selector, ut) == it
+        && RunLengthEncDec.bitInsertionFunction(st.itMinusOne, selector, ut) == it
     )
     // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1),
     // cut as the decoder cuts it: o_t = RLE(X_t) v_t d_t q_t u_t = 10 0000 0 110 100.
@@ -367,27 +367,27 @@ object EncodeDecodeRoundTripProof {
     require(mt.size == st.f)
     require(dt ==> !ft)
     require(ft || mtFromHt == mt)
-    require(qt == (if dt then List[Boolean]() else if ft then List(true) ++ BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse) else List(false)))
+    require(qt == (if dt then List[Boolean]() else if ft then List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse) else List(false)))
     if !dt && ft then {
       val diff = xor(mt, leftShift(mt))
-      val diffEncoded = BasicEncodingFunctions.runLengthEncode(diff.reverse)
+      val diffEncoded = RunLengthEncDec.runLengthEncode(diff.reverse)
       assert((qt ++ ut).tail == diffEncoded ++ ut)
-      BasicEncodingFunctions.lemmaRunLengthEncodingSizeCorrectWithSuffix(diff.reverse, ut)
+      RunLengthEncDec.lemmaRunLengthEncodingSizeCorrectWithSuffix(diff.reverse, ut)
       ListUtils.lemmaSplitAtIndexConcatSize(diffEncoded, ut, diffEncoded.size)
-      BasicEncodingFunctions.lemmarunLengthEncodeRoundTrip(diff.reverse)
+      RunLengthEncDec.lemmarunLengthEncodeRoundTrip(diff.reverse)
       ListSpecs.reverseReverse(diff)
       lemmaMaskFromDiff(mt)
     }
   }.ensuring(_ => {
     val afterHt = qt ++ ut
-    val diffEncoded = BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse)
+    val diffEncoded = RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
     if dt then mt == mtFromHt
     else !afterHt.isEmpty && (
       if afterHt.head == false then !ft && mt == mtFromHt && ut == afterHt.tail
       else ft
-        && diffEncoded.size == BasicEncodingFunctions.runLengthEncodingSize(afterHt.tail, st.f) && diffEncoded.size != -1
+        && diffEncoded.size == RunLengthEncDec.runLengthEncodingSize(afterHt.tail, st.f) && diffEncoded.size != -1
         && afterHt.tail.splitAtIndex(diffEncoded.size) == (diffEncoded, ut)
-        && mt == maskFromDiff(BasicEncodingFunctions.runLengthDecode(diffEncoded, st.f).reverse)
+        && mt == maskFromDiff(RunLengthEncDec.runLengthDecode(diffEncoded, st.f).reverse)
     )
   })
 
@@ -408,16 +408,16 @@ object EncodeDecodeRoundTripProof {
     require(kt == (if vt == 0 || isAllZero(xt) || isAllZero(yt) then List[Boolean]() else yt))
     require(kt.isEmpty == ct.isEmpty && (ct.isEmpty || ct.size == 1))
     require(dt == (!ft && !rt))
-    require(qt == (if dt then List[Boolean]() else if ft then List(true) ++ BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse) else List(false)))
+    require(qt == (if dt then List[Boolean]() else if ft then List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse) else List(false)))
     require(selector == (if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt))
     require(
-      if rt then ut == List(true) ++ BasicEncodingFunctions.countEncode(st.f) ++ it
-      else if dt then ut == BasicEncodingFunctions.bitExtractionFunction(it, selector)
-      else ut == List(false) ++ BasicEncodingFunctions.bitExtractionFunction(it, selector)
+      if rt then ut == List(true) ++ RunLengthEncDec.countEncode(st.f) ++ it
+      else if dt then ut == RunLengthEncDec.bitExtractionFunction(it, selector)
+      else ut == List(false) ++ RunLengthEncDec.bitExtractionFunction(it, selector)
     )
     require(ft || (
       if vt == 0 || isAllZero(xt) then xor(st.mtMinusOne, xt.reverse) == mt
-      else not(BasicEncodingFunctions.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse == mt
+      else not(RunLengthEncDec.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse == mt
     ))
     require(rt || equalWhereSelectIsZero(it, st.itMinusOne, selector))
     // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1).
@@ -425,13 +425,13 @@ object EncodeDecodeRoundTripProof {
       val st = DecompressionState(0, 1, List(false), List(false))
       val it = List(false)
       val mt = List(false)
-      val qt = List(true) ++ BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse)
-      val ut = List(true) ++ BasicEncodingFunctions.countEncode(st.f) ++ it
+      val qt = List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
+      val ut = List(true) ++ RunLengthEncDec.countEncode(st.f) ++ it
       lemmaDecodeFields(st, it, mt, List(false), Nil[Boolean](), 0, Nil[Boolean](), Nil[Boolean](), Nil[Boolean](), false, true, true, qt, ut, mt)
     })
 
-    val vtBits = BasicEncodingFunctions.encodeNBits(vt, 4, BasicEncodingFunctions.pow2Fast(4))
-    val rle = BasicEncodingFunctions.runLengthEncode(xt)
+    val vtBits = RunLengthEncDec.encodeNBits(vt, 4, RunLengthEncDec.pow2Fast(4))
+    val rle = RunLengthEncDec.runLengthEncode(xt)
     val afterHt = qt ++ ut
     val afterCt = List(dt) ++ afterHt
     val afterKt = ct ++ afterCt
@@ -441,14 +441,14 @@ object EncodeDecodeRoundTripProof {
     val ot = rle ++ afterXt
 
     // h_t
-    BasicEncodingFunctions.lemmaRunLengthEncodingSizeCorrectWithSuffix(xt, afterXt)
+    RunLengthEncDec.lemmaRunLengthEncodingSizeCorrectWithSuffix(xt, afterXt)
     ListUtils.lemmaSplitAtIndexConcatSize(rle, afterXt, rle.size)
-    BasicEncodingFunctions.lemmarunLengthEncodeRoundTrip(xt)
+    RunLengthEncDec.lemmarunLengthEncodeRoundTrip(xt)
 
     assert(vtBits.size == 4)
     ListUtils.lemmaSplitAtIndexConcatSize(vtBits, afterVt, 4)
-    BasicEncodingFunctions.lemmaEncodeNBitsDecodeNBitsRoundTrip(vt, 4, BasicEncodingFunctions.pow2Fast(4), vtBits)
-    assert(BasicEncodingFunctions.decodeNBits(vtBits) == vt)
+    RunLengthEncDec.lemmaEncodeNBitsDecodeNBitsRoundTrip(vt, 4, RunLengthEncDec.pow2Fast(4), vtBits)
+    assert(RunLengthEncDec.decodeNBits(vtBits) == vt)
 
     val etSize: BigInt = if vt == 0 || isAllZero(xt) then 0 else 1
     assert(et.size == etSize)
@@ -472,22 +472,22 @@ object EncodeDecodeRoundTripProof {
       if vt == 0 || isAllZero(xt) then
         xor(st.mtMinusOne, xt.reverse)
       else
-        not(BasicEncodingFunctions.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, ytDecoded)).reverse
+        not(RunLengthEncDec.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, ytDecoded)).reverse
     assert(ft || mtFromHt == mt)
 
     // q_t
-    val diffEncoded = BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse)
+    val diffEncoded = RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
     val afterQt: List[Boolean] = ut
     lemmaDecodeQt(st, mt, mtFromHt, dt, ft, qt, ut)
 
     // u_t
     val utBody: List[Boolean] = if dt then ut else ut.tail
     if rt then {
-      assert(utBody == BasicEncodingFunctions.countEncode(st.f) ++ it)
-      BasicEncodingFunctions.lemmaCountEncodeDecodeRoundTripWithSuffix(st.f, it)
+      assert(utBody == RunLengthEncDec.countEncode(st.f) ++ it)
+      RunLengthEncDec.lemmaCountEncodeDecodeRoundTripWithSuffix(st.f, it)
     } else {
-      BasicEncodingFunctions.lemmaBitExtractionSize(it, selector)
-      BasicEncodingFunctions.lemmaBitInsertionExtraction(it, st.itMinusOne, selector)
+      RunLengthEncDec.lemmaBitExtractionSize(it, selector)
+      RunLengthEncDec.lemmaBitInsertionExtraction(it, st.itMinusOne, selector)
     }
 
     lemmaDecodeChain(st, ot, it, mt, mtFromHt,
@@ -496,8 +496,8 @@ object EncodeDecodeRoundTripProof {
       et, afterEt, kt, afterKt, ct, afterCt,
       dt, afterHt, ft, diffEncoded.size, diffEncoded, afterQt, utBody, selector)
   }.ensuring(_ => {
-    val rle = BasicEncodingFunctions.runLengthEncode(xt)
-    val vtBits = BasicEncodingFunctions.encodeNBits(vt, 4, BasicEncodingFunctions.pow2Fast(4))
+    val rle = RunLengthEncDec.runLengthEncode(xt)
+    val vtBits = RunLengthEncDec.encodeNBits(vt, 4, RunLengthEncDec.pow2Fast(4))
     Decoder.decodeOutputVector(st, rle ++ (vtBits ++ (et ++ (kt ++ (ct ++ (List(dt) ++ (qt ++ ut))))))) == Some((it, mt))
   })
 
@@ -525,8 +525,8 @@ object EncodeDecodeRoundTripProof {
     lemmaEqualWhereSelectIsZeroOrList(mt, mtMinusOne, f, ds, dvect)
     lemmaEqualWhereSelectIsZeroNot(mt, mtMinusOne, orX)
     lemmaEqualWhereSelectIsZeroReverse(not(mt), not(mtMinusOne), orX)
-    BasicEncodingFunctions.lemmaBitExtractionSize(not(mt).reverse, xt)
-    BasicEncodingFunctions.lemmaBitInsertionExtraction(not(mt).reverse, not(mtMinusOne).reverse, xt)
+    RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
+    RunLengthEncDec.lemmaBitInsertionExtraction(not(mt).reverse, not(mtMinusOne).reverse, xt)
     lemmaNotReverseNotReverse(mt)
     if ds.isEmpty then {
       assert(orX == dvect)
@@ -541,9 +541,9 @@ object EncodeDecodeRoundTripProof {
       lemmaXorPreservesAllZero(mtMinusOne, xt.reverse)
     }
   }.ensuring(_ => {
-    BasicEncodingFunctions.lemmaBitExtractionSize(not(mt).reverse, xt)
+    RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
     ((ds.isEmpty || isAllZero(xt)) ==> (xor(mtMinusOne, xt.reverse) == mt)) &&
-    not(BasicEncodingFunctions.bitInsertionFunction(not(mtMinusOne).reverse, xt, BasicEncodingFunctions.bitExtractionFunction(not(mt).reverse, xt))).reverse == mt
+    not(RunLengthEncDec.bitInsertionFunction(not(mtMinusOne).reverse, xt, RunLengthEncDec.bitExtractionFunction(not(mt).reverse, xt))).reverse == mt
   })
 
   /** For t > 0, the mask covers every bit that changed since I_{t-1} (bluebook section 4.2), so the bits outside of it can be copied from I_{t-1}. */
@@ -576,38 +576,38 @@ object EncodeDecodeRoundTripProof {
     ListSpecs.listAppendValidProp(List(dvect), ds, (dv: List[Boolean]) => dv.size == f)
     assert((ds ++ List(dvect)).forall(dv => dv.size == f))
     val xt: List[Boolean] = or(f, ds ++ List(dvect)).reverse
-    val yt: List[Boolean] = BasicEncodingFunctions.bitExtractionFunction(not(mt).reverse, xt)
+    val yt: List[Boolean] = RunLengthEncDec.bitExtractionFunction(not(mt).reverse, xt)
     val vt: BigInt = Encoder.compVt(params, robustnessT)
     assert(vt + 1 <= params.pts.size + 1 || params.pts.size == params.t)
     val et: List[Boolean] = if vt == 0 || isAllZero(xt) then List[Boolean]() else if isAllZero(yt) && vt > 0 && !isAllZero(xt) then List(false) else List(true)
     val kt: List[Boolean] = if vt == 0 || isAllZero(xt) || isAllZero(yt) then List[Boolean]() else yt
     val ct: List[Boolean] = if kt.isEmpty then List[Boolean]() else if !kt.isEmpty && !params.ptSetMoreThanOnceInHistory(pt, vt + 1) then List(false) else List(true)
     val dt: Boolean = Encoder.compDt(ft, rt)
-    val rle = BasicEncodingFunctions.runLengthEncode(xt)
-    val vtBits = BasicEncodingFunctions.encodeNBits(vt, 4, BasicEncodingFunctions.pow2Fast(4))
+    val rle = RunLengthEncDec.runLengthEncode(xt)
+    val vtBits = RunLengthEncDec.encodeNBits(vt, 4, RunLengthEncDec.pow2Fast(4))
     val ht: List[Boolean] = rle ++ vtBits ++ et ++ kt ++ ct ++ List(dt)
     val qt: List[Boolean] =
       if dt then
         List[Boolean]()
       else if ft then
-        List(true) ++ BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse)
+        List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
       else
         List(false)
     val ut: List[Boolean] =
       if dt && ct == List(true) then
-        BasicEncodingFunctions.bitExtractionFunction(it, or(xt.reverse, mt))
+        RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else if dt && ct != List(true) then
-        BasicEncodingFunctions.bitExtractionFunction(it, mt)
+        RunLengthEncDec.bitExtractionFunction(it, mt)
       else if rt then
-        List(true) ++ BasicEncodingFunctions.countEncode(f) ++ it
+        List(true) ++ RunLengthEncDec.countEncode(f) ++ it
       else if !rt && ft && ct == List(true) then
-        List(false) ++ BasicEncodingFunctions.bitExtractionFunction(it, or(xt.reverse, mt))
+        List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else
-        List(false) ++ BasicEncodingFunctions.bitExtractionFunction(it, mt)
+        List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
     val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
-    BasicEncodingFunctions.lemmaBitExtractionSize(not(mt).reverse, xt)
+    RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
 
     // M_t recovered from h_t: f_t = 0 implies t > R_t >= 0, so D_t = M_t XOR M_{t-1}
     if !ft then {

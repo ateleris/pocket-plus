@@ -117,7 +117,7 @@ Body of `paramsInvariant`:
 
 ```scala
 (t >= 0)
-&& (1 <= f && f <= BasicEncodingFunctions.MAX_F)
+&& (1 <= f && f <= RunLengthEncDec.MAX_F)
 && (m0.size == f)
 && (pts.size == min(t, 15)) // pts is the history of the previous new-mask flags p_{t-1}, p_{t-2}, ..., newest first (the current p_t is an input of the step): V_t <= 15, so the last min(t,15) are enough for eq. 20 for any R_t.
 && (itMinusOne.size == f)
@@ -130,7 +130,7 @@ The decoder state, `DecompressionState`, carries no user-specified parameter: th
 
 ```scala
 case class DecompressionState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
-  require(t >= 0 && 1 <= f && f <= BasicEncodingFunctions.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
+  require(t >= 0 && 1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
 }
 
 def decoderView(params: CompressionState): DecompressionState

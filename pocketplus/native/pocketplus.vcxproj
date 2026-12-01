@@ -90,8 +90,10 @@
     <None Include="..\scala\src\main\scala\pocket\PocketImperative.scala" />
     <None Include="..\scala\src\main\scala\pocket\datastructure\arrays\BitArray.scala" />
     <None Include="..\scala\src\main\scala\pocket\datastructure\Utils.scala" />
-    <None Include="..\scala\src\main\scala\pocket\specification\BasicEncoding.scala" />
-    <None Include="..\scala\src\main\scala\pocket\specification\EncodingDecoding.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\RunLengthEncDec.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\EncDecCommon.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\Encoder.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\Decoder.scala" />
     <None Include="..\scala\src\main\scala\pocket\specification\RoundTripProof.scala" />
     <None Include="..\scala\src\main\scala\pocket\PocketExecSpecLemmas.scala" />
     <None Include="..\scala\src\main\scala\pocket\ListLemmas.scala" />

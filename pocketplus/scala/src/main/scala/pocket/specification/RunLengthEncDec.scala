@@ -9,7 +9,7 @@ import Utils.*
 /**
   * Bluebook section 5.2
   */
-object BasicEncodingFunctions {
+object RunLengthEncDec {
   val MAX_F: BigInt = 65535 // 2^16 - 1
   val ONE = true
   val ZERO = false

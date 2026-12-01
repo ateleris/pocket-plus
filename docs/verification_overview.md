@@ -12,31 +12,33 @@ decoding gives back every input vector and that the decoder stays in sync with t
 
 ## Pointers to the code
 
-The package has three files:
+The package has these files:
 
-- [`BasicEncoding.scala`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala):
+- [`RunLengthEncDec.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala):
   the basic encoding functions of the blue book (section 5.2), the bit vector operations, and
   their round-trip lemmas.
-- [`EncodingDecoding.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala):
-  the encoder and decoder states, the encoder and the decoder.
+- [`EncDecCommon.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala):
+  the encoder and decoder states.
+- [`Encoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala): the encoder.
+- [`Decoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala): the decoder.
 - [`RoundTripProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala):
   the round-trip proof, for one packet and for a trace.
 
 **States**
 
-- [`CompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L47) is the
+- [`CompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L47) is the
   encoder state Sₜ: t, F, M₀, Iₜ₋₁, Bₜ₋₁, Mₜ₋₁ and the history of the last D's and p's.
-- [`DecompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L74) is the
+- [`DecompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L74) is the
   decoder state σₜ: t, F, Iₜ₋₁, Mₜ₋₁.
-- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L97) is the function that projects the encoder state Sₜ to the decoder state σₜ.
+- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L97) is the function that projects the encoder state Sₜ to the decoder state σₜ.
 
 **Entry points**
 
-- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L207)
-  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L253)
+- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L104)
+  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L150)
     builds oₜ = hₜ ‖ qₜ ‖ uₜ and follows the blue book (sections 4 and 5.3) closely.
-- Decoder: [`Decoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L343)
-  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/EncodingDecoding.scala#L386)
+- Decoder: [`Decoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L20)
+  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
     mirrors `outputVector`: it reads oₜ field by field and returns `None` on a malformed packet.
 
 **Main theorems** (in `object EncodeDecodeRoundTripProof`)
@@ -61,10 +63,10 @@ which relies on these lemmas:
 
 | Encoder side | Decoder side | Round-trip lemma |
 |---|---|---|
-| `runLengthEncode` (RLE) | `runLengthEncodingSize` + `runLengthDecode` | [`lemmarunLengthEncodeRoundTrip`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala#L436), [`lemmaRunLengthEncodingSizeCorrectWithSuffix`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala#L483) |
-| `encodeNBits(·, 4, ·)` (BIT₄) | `decodeNBits` | [`lemmaEncodeNBitsDecodeNBitsRoundTrip`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala#L621) |
-| `countEncode` (COUNT) | `countDecodePrefix` | [`lemmaCountEncodeDecodeRoundTripWithSuffix`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala#L563) |
-| `bitExtractionFunction` (BE) | `bitInsertionFunction` (BI) | [`lemmaBitInsertionExtraction`](../pocketplus/scala/src/main/scala/pocket/specification/BasicEncoding.scala#L546) |
+| `runLengthEncode` (RLE) | `runLengthEncodingSize` + `runLengthDecode` | [`lemmarunLengthEncodeRoundTrip`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L436), [`lemmaRunLengthEncodingSizeCorrectWithSuffix`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L483) |
+| `encodeNBits(·, 4, ·)` (BIT₄) | `decodeNBits` | [`lemmaEncodeNBitsDecodeNBitsRoundTrip`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L621) |
+| `countEncode` (COUNT) | `countDecodePrefix` | [`lemmaCountEncodeDecodeRoundTripWithSuffix`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L563) |
+| `bitExtractionFunction` (BE) | `bitInsertionFunction` (BI) | [`lemmaBitInsertionExtraction`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L546) |
 | `xor(m, leftShift(m))` | `maskFromDiff` | [`lemmaMaskFromDiff`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L271) |
 
 ## Running the verification and the tests

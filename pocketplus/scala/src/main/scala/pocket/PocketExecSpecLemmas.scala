@@ -17,7 +17,7 @@ import pocket.specification.*
   * on the lemmas about machine integers of datastructure/Utils.scala.
   */
 object PocketExecSpecLemmas {
-  import BasicEncodingFunctions.*
+  import RunLengthEncDec.*
 
   // --------------------------------------------------------------- FIXED-WIDTH ENCODING (encodeNBits) ---------------------------------------------------------------
   // For writeBits: encodeNBits of the specification, stated on machine integers.

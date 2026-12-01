@@ -16,7 +16,7 @@ from the `scala/` directory:
 sbt "runMain pocket.test.SpecTest"
 ```
 
-Checks `Encoder` (in `specification/EncodingDecoding.scala`) against hand-written cases and the
+Checks `Encoder` (in `specification/Encoder.scala`) against hand-written cases and the
 differential test vectors in `src/test/res/test-vectors/differential/cases.json`.
 
 ```bash
@@ -32,7 +32,7 @@ sbt "runMain pocket.test.RoundTripTest"
 ```
 
 Round-trips randomized packet sequences (fixed seed, 50 runs of 120 steps) through
-`Encoder.step` and `Decoder.step` (in `specification/EncodingDecoding.scala`), with random `R_t`, `p_t`,
+`Encoder.step` and `Decoder.step` (in `specification/Encoder.scala` and `specification/Decoder.scala`), with random `R_t`, `p_t`,
 `f_t`, `r_t`. It checks that every input vector is recovered and that the decoder state
 stays in sync with the encoder (`decoderView`). It also checks that malformed packets are rejected.
 
@@ -59,11 +59,11 @@ instead (`./verify.sh --parallel N` checks N VCs at a time, and a Stainless opti
 
 ### Main interest points
 
-- main encoder implementation: specification/EncodingDecoding.scala:207
-  - which uses the `outputVector` function which follows the blue book closely: specification/EncodingDecoding.scala:253
+- main encoder implementation: specification/Encoder.scala:104
+  - which uses the `outputVector` function which follows the blue book closely: specification/Encoder.scala:150
 
-- main decoder implementation: specification/EncodingDecoding.scala:343
-  - which uses the `decodeOutputVector` function which mirrors the `outputVector` function: specification/EncodingDecoding.scala:386
+- main decoder implementation: specification/Decoder.scala:20
+  - which uses the `decodeOutputVector` function which mirrors the `outputVector` function: specification/Decoder.scala:63
 
 - main invertibility theorems:
   - `mainRoundTripTheorem`: specification/RoundTripProof.scala:24
@@ -72,7 +72,7 @@ instead (`./verify.sh --parallel N` checks N VCs at a time, and a Stainless opti
     - proves that the decoder state stays in sync with the encoder state, for all possible inputs and states, after encoding and decoding a vector
 
 - invertibility of sub-functions:
-  - `lemmarunLengthEncodeRoundTrip`: specification/BasicEncoding.scala:436
+  - `lemmarunLengthEncodeRoundTrip`: specification/RunLengthEncDec.scala:436
 
 An overview figure of one encode/decode step and of the main theorems is in
 [`docs/verification_overview.md`](../../docs/verification_overview.md).

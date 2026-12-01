@@ -109,7 +109,7 @@ object PocketImperative {
     * the output and is specified by the bits it appends to those before that position, so that the calls compose
     * by concatenation, like the lists of the functional specification. */
   object BasicEncodingMut {
-    import BasicEncodingFunctions.*
+    import RunLengthEncDec.*
     import PocketExecSpecLemmas.*
 
     /** The first n bits of a, as a list. It is opaque: the functions below are specified by equations between
