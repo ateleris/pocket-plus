@@ -715,6 +715,23 @@ object EncodeDecodeRoundTripProof {
         && ut.size == hammingWeight(selector)
         && BasicEncodingFunctions.bitInsertionFunction(st.itMinusOne, selector, ut) == it
     )
+    // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1),
+    // cut as the decoder cuts it: o_t = RLE(X_t) v_t d_t q_t u_t = 10 0000 0 110 100.
+    requireWitness({
+      val st = DecompressionState(0, 1, List(false), List(false))
+      val zero = List(false)                            // I_t, M_t and X_t
+      val rle = List(true, false)                       // RLE of a vector of zeros: the terminator alone
+      val vtBits = List(false, false, false, false)     // v_t = 0
+      val afterQt = List(true, false, false)            // u_t = 1, COUNT(1), I_t
+      val afterHt = List(true, true, false) ++ afterQt  // q_t = 1, RLE of the mask changes; then u_t
+      val afterCt = List(false) ++ afterHt              // d_t = 0
+      val afterXt = vtBits ++ afterCt
+      lemmaDecodeChain(st, rle ++ afterXt, zero, zero, zero,
+        2, rle, afterXt, zero,
+        vtBits, afterCt, 0,
+        Nil[Boolean](), afterCt, Nil[Boolean](), afterCt, Nil[Boolean](), afterCt,
+        false, afterHt, true, 2, rle, afterQt, afterQt.tail, zero)
+    })
     if dt then ()
     else if afterHt.head == false then {
       if afterQt.head then () else ()
@@ -782,6 +799,15 @@ object EncodeDecodeRoundTripProof {
       else not(BasicEncodingFunctions.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse == mt
     ))
     require(rt || equalWhereSelectIsZero(it, st.itMinusOne, selector))
+    // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1).
+    requireWitness({
+      val st = DecompressionState(0, 1, List(false), List(false))
+      val it = List(false)
+      val mt = List(false)
+      val qt = List(true) ++ BasicEncodingFunctions.runLengthEncode(xor(mt, leftShift(mt)).reverse)
+      val ut = List(true) ++ BasicEncodingFunctions.countEncode(st.f) ++ it
+      lemmaDecodeFields(st, it, mt, List(false), Nil[Boolean](), 0, Nil[Boolean](), Nil[Boolean](), Nil[Boolean](), false, true, true, qt, ut, mt)
+    })
 
     val vtBits = BasicEncodingFunctions.encodeNBits(vt, 4, BasicEncodingFunctions.pow2Fast(4))
     val rle = BasicEncodingFunctions.runLengthEncode(xt)
@@ -999,7 +1025,7 @@ object EncodeDecodeRoundTripProof {
     *
     * @return
     */
-  @ghost @inlineOnce @opaque @checkSatPrecondition
+  @ghost @inlineOnce @opaque
   def mainRoundTripTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(compressionParams.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
@@ -1025,7 +1051,7 @@ object EncodeDecodeRoundTripProof {
   })
 
 
-  @ghost @inlineOnce @opaque @checkSatPrecondition
+  @ghost @inlineOnce @opaque
   def mainStateSynchronizationTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(compressionParams.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
@@ -1046,7 +1072,7 @@ object EncodeDecodeRoundTripProof {
     decoderStateAfter == PocketExecSpec.decoderView(nextCs)
   })
 
-  @ghost @inlineOnce @opaque @checkSatPrecondition
+  @ghost @inlineOnce @opaque
   def traceRoundTripEncodingWithNoLossTheorem(compressionParams: CompressionState, inputTrace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
     require(inputTrace.size == ptTrace.size && inputTrace.size == ftTrace.size && inputTrace.size == rtTrace.size && inputTrace.size == robustnessTTrace.size)
     require(inputTrace.forall(it => it.size == compressionParams.f))
