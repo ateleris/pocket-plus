@@ -30,6 +30,7 @@ static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i);
 static void clear(BitArray* thiss);
 static void clearFrom(BitArray* thiss, int32_t k);
 static void copyBits(BitArray* src, BitArray* dst);
+static void copyBitsFrom(BitArray* src, BitArray* dst, int32_t i);
 static STAINLESS_FUNC_PURE int32_t countWidth(int32_t a);
 static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n);
 static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss);
@@ -81,12 +82,24 @@ static void clearFrom(BitArray* thiss, int32_t k) {
 }
 
 static void copyBits(BitArray* src, BitArray* dst) {
-    int32_t n = size(dst);
-    int32_t i = 0;
-    while (i < n) {
-        update(dst, i, apply(src, i));
-        i = i + 1;
-    }
+    copyBitsFrom(src, dst, 0);
+}
+
+static void copyBitsFrom(BitArray* src, BitArray* dst, int32_t i) {
+    BitArray* src_0 = src;
+    BitArray* dst_0 = dst;
+    int32_t i_0 = i;
+    label_1: ;
+        if (i_0 < size(dst_0)) {
+            update(dst_0, i_0, apply(src_0, i_0));
+            BitArray* src_0_0 = src_0;
+            BitArray* dst_0_0 = dst_0;
+            int32_t i_0_0 = i_0 + 1;
+            src_0 = src_0_0;
+            dst_0 = dst_0_0;
+            i_0 = i_0_0;
+            goto label_1;
+        };
 }
 
 static STAINLESS_FUNC_PURE int32_t countWidth(int32_t a) {
@@ -189,7 +202,7 @@ static void writeBitsFrom(BitArray* out, int32_t pos, int32_t rem, int32_t k, in
     int32_t rem_0 = rem;
     BitArray* out_0 = out;
     int32_t half_0 = half;
-    label_1: ;
+    label_2: ;
         bool bit = rem_0 >= half_0;
         if (k_1 > 1) {
             int32_t rest;
@@ -209,7 +222,7 @@ static void writeBitsFrom(BitArray* out, int32_t pos, int32_t rem, int32_t k, in
             rem_0 = rem_0_0;
             k_1 = k_1_0;
             half_0 = half_0_0;
-            goto label_1;
+            goto label_2;
         } else {
             writeBit(out_0, pos_0, bit);
         };
@@ -250,7 +263,7 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
     BitArray* out_1 = out;
     int32_t n_0 = n;
     int32_t run_0 = run;
-    label_2: ;
+    label_3: ;
         if (n_0 == 0) {
             if (size(out_1) - pos_1 < 2) {
                 return ErrCapacity;
@@ -274,7 +287,7 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
                 run_0 = run_0_0;
                 out_1 = out_1_0;
                 pos_1 = pos_1_0;
-                goto label_2;
+                goto label_3;
             }
         } else {
             BitArray* x_0_1 = x_0;
@@ -287,7 +300,7 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
             run_0 = run_0_1;
             out_1 = out_1_1;
             pos_1 = pos_1_1;
-            goto label_2;
+            goto label_3;
         };
 }
 
