@@ -32,12 +32,12 @@
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  uint8_t* data;
+  uint32_t* data;
   int32_t length;
-} array_uint8;
+} array_uint32;
 
 typedef struct {
-  array_uint8 data;
+  array_uint32 data;
   int32_t isize;
 } BitArray;
 
@@ -77,6 +77,7 @@ void decoderInit(DecoderState* st);
 STAINLESS_FUNC_PURE int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);
 void encoderInit(EncoderState* st, BitArray* initialMask);
 STAINLESS_FUNC_PURE int32_t maxOutputBits(int32_t f);
+STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f);
 int32_t writeRunLengthReversed(BitArray* x, BitArray* out, int32_t pos);
 
 #endif

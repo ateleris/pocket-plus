@@ -18,6 +18,7 @@ _BYTE_P = POINTER(c_uint8)
 ERR_CAPACITY = -1
 ERR_MALFORMED = -2
 ERR_ARGUMENT = -3
+ERR_MEMORY = -4
 
 
 if sys.platform == "win32":
