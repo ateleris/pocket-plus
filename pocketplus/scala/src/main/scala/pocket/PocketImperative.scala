@@ -6,6 +6,7 @@ import stainless.collection.*
 import stainless.math.Unsigned.*
 import stainless.lang.StaticChecks
 import stainless.lang.StaticChecks.{Ensuring, WhileDecorations}
+import scala.annotation.tailrec
 import datastructure.arrays.BitArray
 
 /**
@@ -76,6 +77,7 @@ object PocketImperative {
   }
 
   /** Copies the bits of `src` from bit i on into `dst`, of the same size. */
+  @tailrec
   def copyBitsFrom(src: BitArray, dst: BitArray, i: Int): Unit = {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
     require(0 <= i && i <= dst.size)
@@ -129,6 +131,7 @@ object PocketImperative {
 
     /** Writes the k low bits of rem from position pos, most significant first, where half is 2^(k-1). This is
       * encodeNBits of the specification: compare with the weight of the bit, subtract it, halve it. */
+    @tailrec
     def writeBitsFrom(out: BitArray, pos: Int, rem: Int, k: Int, half: Int): Unit = {
       StaticChecks.require(out.valid)
       require(1 <= k && k <= 30 && 0 <= pos && pos <= out.size - k && 0 <= rem && 0 <= half)
@@ -314,6 +317,7 @@ object PocketImperative {
 
     /** Scans the bits n - 1 down to 0 of x, after a run of `run` zeros, and writes from position pos what is left of
       * the run-length encoding: COUNT(run + 1) at each one, and the terminator at the end. */
+    @tailrec
     def writeRunLengthFrom(x: BitArray, n: Int, run: Int, out: BitArray, pos: Int): Int = {
       StaticChecks.require(x.valid && out.valid)
       require(0 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n && 0 <= pos && pos <= out.size)
