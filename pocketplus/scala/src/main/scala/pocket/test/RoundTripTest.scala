@@ -2,9 +2,9 @@ package pocket.test
 
 import stainless.collection.{List as SList, Nil as SNil}
 import stainless.lang.{Some as SSome}
-import pocket.specification.{Encoder, Decoder, PocketExecSpec}
+import pocket.specification.{Encoder, Decoder, EncoderState, DecoderState, EncDecUtils}
 
-/** Round-trips randomized packet sequences through PocketExecSpec's Encoder.step and Decoder.step. */
+/** Round-trips randomized packet sequences through the specification's Encoder.step and Decoder.step. */
 object RoundTripTest {
   def toSList(a: Seq[Boolean]): SList[Boolean] = SList(a*)
   def bits(l: SList[Boolean]): String = l.toScala.map(b => if b then '1' else '0').mkString
@@ -15,7 +15,8 @@ object RoundTripTest {
     * per-step parameters (R_t, p_t, f_t, r_t). Checks that every step recovers I_t and that the decoder stays
     * in sync with the encoder. */
   def runSequence(f: Int, steps: Int, seed: Long): Option[Failure] = {
-    import PocketExecSpec.*
+    import EncoderState.build0
+    import EncDecUtils.decoderView
     val rnd = new scala.util.Random(seed)
     val F = BigInt(f)
 
@@ -60,7 +61,8 @@ object RoundTripTest {
 
   /** A well formed packet with a trailing bit, or with its last bit cut off, must be rejected. */
   def malformedPacketsRejected(): Boolean = {
-    import PocketExecSpec.*
+    import EncoderState.build0
+    import EncDecUtils.decoderView
     val F = BigInt(8)
     val m0 = build0(F)
     val params = EncoderState(

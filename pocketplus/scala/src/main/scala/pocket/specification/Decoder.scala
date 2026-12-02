@@ -10,7 +10,7 @@ import Utils.*
   * Decoder: inverts Encoder.step using only the output vectors (bluebook section 2.1).
   */
 object Decoder {
-  import PocketExecSpec.{DecoderState, isAllZero}
+  import EncDecUtils.isAllZero
   /**
     * Mirror of Encoder.step: consumes one output vector o_t of the given length, and returns
     * the reconstructed input vector I_t, the state for step t+1. If the vector o_t is not a well formed packet

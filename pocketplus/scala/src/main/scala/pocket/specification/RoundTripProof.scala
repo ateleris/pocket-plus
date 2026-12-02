@@ -7,7 +7,7 @@ import stainless.lang.StaticChecks.*
 import Utils.*
 
 object EncodeDecodeRoundTripProof {
-  import PocketExecSpec.{EncoderState, DecoderState, decoderView, isAllZero, MAX_R}
+  import EncDecUtils.{decoderView, isAllZero, MAX_R}
 
     // --------------------------------------------------------------------- MAIN ROUND TRIP THEOREMS --------------------------------------------------------------------------------
   /**
@@ -26,7 +26,7 @@ object EncodeDecodeRoundTripProof {
     require(0 <= robustnessT && robustnessT <= MAX_R) 
     require(encoderState.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val decoderState = PocketExecSpec.decoderView(encoderState)
+    val decoderState = EncDecUtils.decoderView(encoderState)
     val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
     lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
@@ -41,7 +41,7 @@ object EncodeDecodeRoundTripProof {
     assert(nextDecoderState.t == nextCs.t && nextDecoderState.f == nextCs.f && nextDecoderState.itMinusOne == it && nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val decoded = Decoder.step(PocketExecSpec.decoderView(encoderState), ot) 
+    val decoded = Decoder.step(EncDecUtils.decoderView(encoderState), ot) 
     decoded._1.isDefined && decoded._1.get == it
   })
 
@@ -52,7 +52,7 @@ object EncodeDecodeRoundTripProof {
     require(0 <= robustnessT && robustnessT <= MAX_R) 
     require(encoderState.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val decoderState = PocketExecSpec.decoderView(encoderState)
+    val decoderState = EncDecUtils.decoderView(encoderState)
     val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
     lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
@@ -63,8 +63,8 @@ object EncodeDecodeRoundTripProof {
     assert(nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val (decodedItOpt, decoderStateAfter) = Decoder.step(PocketExecSpec.decoderView(encoderState), ot) 
-    decoderStateAfter == PocketExecSpec.decoderView(nextCs)
+    val (decodedItOpt, decoderStateAfter) = Decoder.step(EncDecUtils.decoderView(encoderState), ot) 
+    decoderStateAfter == EncDecUtils.decoderView(nextCs)
   })
 
   @ghost @inlineOnce @opaque
@@ -87,8 +87,8 @@ object EncodeDecodeRoundTripProof {
     }
   }.ensuring(_ => {
     val (packets, finalCs) = Encoder.encodeTrace(encoderState, inputTrace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(encoderState), packets)
-    decoded == inputTrace.map(it => Some(it)) && finalDs == PocketExecSpec.decoderView(finalCs)
+    val (decoded, finalDs) = Decoder.decodeTrace(EncDecUtils.decoderView(encoderState), packets)
+    decoded == inputTrace.map(it => Some(it)) && finalDs == EncDecUtils.decoderView(finalCs)
   })
 
   

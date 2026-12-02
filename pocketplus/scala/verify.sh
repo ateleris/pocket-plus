@@ -13,7 +13,9 @@ fi
 # worker count with PARALLEL=N.
 JAVA_OPTS="-Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/specification/RunLengthEncDec.scala\
-  ./src/main/scala/pocket/specification/EncDecCommon.scala\
+  ./src/main/scala/pocket/specification/EncoderState.scala\
+  ./src/main/scala/pocket/specification/DecoderState.scala\
+  ./src/main/scala/pocket/specification/EncDecUtils.scala\
   ./src/main/scala/pocket/specification/Encoder.scala\
   ./src/main/scala/pocket/specification/Decoder.scala\
   ./src/main/scala/pocket/specification/RoundTripProof.scala\

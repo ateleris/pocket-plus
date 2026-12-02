@@ -91,7 +91,9 @@
     <None Include="..\scala\src\main\scala\pocket\datastructure\arrays\BitArray.scala" />
     <None Include="..\scala\src\main\scala\pocket\datastructure\Utils.scala" />
     <None Include="..\scala\src\main\scala\pocket\specification\RunLengthEncDec.scala" />
-    <None Include="..\scala\src\main\scala\pocket\specification\EncDecCommon.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\EncoderState.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\DecoderState.scala" />
+    <None Include="..\scala\src\main\scala\pocket\specification\EncDecUtils.scala" />
     <None Include="..\scala\src\main\scala\pocket\specification\Encoder.scala" />
     <None Include="..\scala\src\main\scala\pocket\specification\Decoder.scala" />
     <None Include="..\scala\src\main\scala\pocket\specification\RoundTripProof.scala" />

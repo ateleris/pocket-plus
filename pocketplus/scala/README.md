@@ -59,8 +59,8 @@ instead (`./verify.sh --parallel N` checks N VCs at a time, and a Stainless opti
 
 ### Main interest points
 
-- main encoder implementation: specification/Encoder.scala:104
-  - which uses the `outputVector` function which follows the blue book closely: specification/Encoder.scala:150
+- main encoder implementation: specification/Encoder.scala:105
+  - which uses the `outputVector` function which follows the blue book closely: specification/Encoder.scala:151
 
 - main decoder implementation: specification/Decoder.scala:20
   - which uses the `decodeOutputVector` function which mirrors the `outputVector` function: specification/Decoder.scala:63

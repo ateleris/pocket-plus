@@ -8,7 +8,9 @@ val stainlessVersion = "0.11.2"
 // paths are relative to src/main/scala/pocket.
 val verifiedSources = Seq(
   "specification/RunLengthEncDec.scala",
-  "specification/EncDecCommon.scala",
+  "specification/EncoderState.scala",
+  "specification/DecoderState.scala",
+  "specification/EncDecUtils.scala",
   "specification/Encoder.scala",
   "specification/Decoder.scala",
   "specification/RoundTripProof.scala",
@@ -27,7 +29,9 @@ val gencSources = Seq(
   "datastructure/arrays/BitArray.scala",
   "datastructure/Utils.scala",
   "specification/RunLengthEncDec.scala",
-  "specification/EncDecCommon.scala",
+  "specification/EncoderState.scala",
+  "specification/DecoderState.scala",
+  "specification/EncDecUtils.scala",
   "specification/Encoder.scala",
   "specification/Decoder.scala",
   "specification/RoundTripProof.scala",

@@ -14,7 +14,9 @@
     <!-- The functional specification: PocketImperative.scala refers to it in its contracts and ghost
          code, so GenC has to read it, but none of it ends up in the C. -->
     <SpecRunLengthEncDecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RunLengthEncDec.scala</SpecRunLengthEncDecSource>
-    <SpecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncDecCommon.scala</SpecSource>
+    <SpecEncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncoderState.scala</SpecEncoderStateSource>
+    <SpecDecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\DecoderState.scala</SpecDecoderStateSource>
+    <SpecUtilsSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncDecUtils.scala</SpecUtilsSource>
     <SpecEncoderSource>$(RepoRoot)scala\src\main\scala\pocket\specification\Encoder.scala</SpecEncoderSource>
     <SpecDecoderSource>$(RepoRoot)scala\src\main\scala\pocket\specification\Decoder.scala</SpecDecoderSource>
     <SpecProofSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RoundTripProof.scala</SpecProofSource>

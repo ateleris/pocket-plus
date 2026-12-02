@@ -823,7 +823,7 @@ object Utils {
     }
   }
 
-  /** H(a), the number of '1' bits in a (bluebook section 5.2.4). Named for the same reason as PocketExecSpec.isAllZero. */
+  /** H(a), the number of '1' bits in a (bluebook section 5.2.4). Named for the same reason as EncDecUtils.isAllZero. */
   def hammingWeight(aa: List[Boolean]): BigInt = aa.count(b => b == true)
 
   def boolToBigInt(b: Boolean): BigInt = if b then 1 else 0

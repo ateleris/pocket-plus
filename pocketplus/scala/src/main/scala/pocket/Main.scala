@@ -2,9 +2,9 @@ package pocket
 
 import stainless.collection.*
 import pocket.old.{Decompressor, DecompressorState}
-import pocket.specification.{Encoder, PocketExecSpec}
+import pocket.specification.{Encoder, EncoderState}
 
-/** Runnable demo built directly on [[PocketExecSpec]] / [[Encoder]] — the Stainless-verified,
+/** Runnable demo built directly on [[Encoder]] — the Stainless-verified,
  *  `List[Boolean]`-based spec — rather than the GenC-oriented [[PocketPlus]] array implementation
  *  (which is only used here, on the decoding side, as an independent cross-check).
  *
@@ -24,7 +24,7 @@ object Main {
   def bits(a: Array[Boolean]): String = a.map(b => if b then '1' else '0').mkString
 
   def main(args: Array[String]): Unit = {
-    import PocketExecSpec.*
+    import EncoderState.build0
 
     val f = F.toInt
     val m0 = build0(F)

@@ -10,7 +10,8 @@ import Utils.*
   * Encoder: mask update (bluebook section 4) and encoding (bluebook section 5.3).
   */
 object Encoder {
-  import PocketExecSpec.{EncoderState, build0, isAllZero, MAX_R}
+  import EncoderState.build0
+  import EncDecUtils.{isAllZero, MAX_R}
 
   /**
     * Compute the new mask and the new build vector for the given time step t, based on the previous build and mask vectors, and the current input vector.

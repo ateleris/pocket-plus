@@ -17,8 +17,10 @@ The package has these files:
 - [`RunLengthEncDec.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala):
   the basic encoding functions of the blue book (section 5.2), the bit vector operations, and
   their round-trip lemmas.
-- [`EncDecCommon.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala):
-  the encoder and decoder states.
+- [`EncoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncoderState.scala): the encoder state.
+- [`DecoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala): the decoder state.
+- [`EncDecUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala):
+  what the encoder and the decoder share, and how their states relate.
 - [`Encoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala): the encoder.
 - [`Decoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala): the decoder.
 - [`RoundTripProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala):
@@ -26,16 +28,16 @@ The package has these files:
 
 **States**
 
-- [`EncoderState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L47) is the
+- [`EncoderState`](../pocketplus/scala/src/main/scala/pocket/specification/EncoderState.scala#L27) is the
   encoder state Sₜ: t, F, M₀, Iₜ₋₁, Bₜ₋₁, Mₜ₋₁ and the history of the last D's and p's.
-- [`DecoderState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L74) is the
+- [`DecoderState`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala#L20) is the
   decoder state σₜ: t, F, Iₜ₋₁, Mₜ₋₁.
-- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L97) is the function that projects the encoder state Sₜ to the decoder state σₜ.
+- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala#L26) is the function that projects the encoder state Sₜ to the decoder state σₜ.
 
 **Entry points**
 
-- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L104)
-  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L150)
+- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L105)
+  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L151)
     builds oₜ = hₜ ‖ qₜ ‖ uₜ and follows the blue book (sections 4 and 5.3) closely.
 - Decoder: [`Decoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L20)
   - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
