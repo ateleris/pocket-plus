@@ -33,12 +33,12 @@ object SpecTest {
     padded.grouped(8).map(g => g.zipWithIndex.map((b, i) => if b then 1 << (7 - i) else 0).sum.toByte).toArray
   }
 
-  case class Case(name: String, params: PocketExecSpec.CompressionState, pt: Boolean, ft: Boolean, rt: Boolean, input: Array[Boolean], expected: Array[Boolean])
+  case class Case(name: String, params: PocketExecSpec.EncoderState, pt: Boolean, ft: Boolean, rt: Boolean, input: Array[Boolean], expected: Array[Boolean])
 
   /** Convenience for the common t=0 case: robustnessT=0, forced ft=rt=pt=true, zeroed prior state. */
   def t0Case(name: String, f: Int, input: Array[Boolean], expected: Array[Boolean]): Case = {
     import PocketExecSpec.*
-    Case(name, CompressionState(
+    Case(name, EncoderState(
       t = 0, f = f, m0 = build0(f), pts = SNil(),
       itMinusOne = build0(f), btMinusOne = build0(f), mtMinusOne = build0(f), dts = SNil()
     ), pt = true, ft = true, rt = true, input, expected)
@@ -64,7 +64,7 @@ object SpecTest {
 
   def runSeq(c: SeqCase): Boolean = {
     import PocketExecSpec.*
-    var params = CompressionState(
+    var params = EncoderState(
       t = 0, f = c.f, m0 = toSList(c.m0),
       pts = SNil(),
       itMinusOne = build0(c.f), btMinusOne = build0(c.f), mtMinusOne = toSList(c.m0), dts = SNil()

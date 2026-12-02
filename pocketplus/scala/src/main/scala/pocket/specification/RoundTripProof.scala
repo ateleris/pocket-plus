@@ -7,71 +7,71 @@ import stainless.lang.StaticChecks.*
 import Utils.*
 
 object EncodeDecodeRoundTripProof {
-  import PocketExecSpec.{CompressionState, DecompressionState, decoderView, isAllZero, MAX_R}
+  import PocketExecSpec.{EncoderState, DecoderState, decoderView, isAllZero, MAX_R}
 
     // --------------------------------------------------------------------- MAIN ROUND TRIP THEOREMS --------------------------------------------------------------------------------
   /**
-    * This theorem states that for any valid compression state and input vector, if we encode the input vector using the encoder and then decode the resulting output vector
+    * This theorem states that for any valid encoder state and input vector, if we encode the input vector using the encoder and then decode the resulting output vector
     * using the decoder, we will recover the original input vector. This is a fundamental property of the encoding and decoding process, 
     * ensuring that no information is lost during compression and decompression.
-    * The state the decoder uses is the decoder view of the compressor's state, which corresponds to a synchronized state between the encoder and decoder.
+    * The state the decoder uses is the decoder view of the encoder's state, which corresponds to a synchronized state between the encoder and decoder.
     * 
     * Synchronization of the states is shown in another theorem.
     *
     * @return
     */
   @ghost @inlineOnce @opaque
-  def mainRoundTripTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
-    require(compressionParams.f == it.size)
+  def mainRoundTripTheorem(encoderState: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
+    require(encoderState.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
-    require(compressionParams.t > robustnessT || (ft && rt))
-    val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val decoderState = PocketExecSpec.decoderView(compressionParams)
+    require(encoderState.t > robustnessT || (ft && rt))
+    val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
+    val decoderState = PocketExecSpec.decoderView(encoderState)
     val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
-    lemmaDecodeOutputVector(compressionParams, it, pt, ft, rt, robustnessT)
+    lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
     assert(Decoder.decodeOutputVector(decoderState, ot).isDefined)
-    val (encodedIt, encodedBt, encodedMt, encodedDt) = Encoder.outputVector(compressionParams, it, pt, ft, rt, robustnessT)
+    val (encodedIt, encodedBt, encodedMt, encodedDt) = Encoder.outputVector(encoderState, it, pt, ft, rt, robustnessT)
     assert(Decoder.decodeOutputVector(decoderState, ot).get._1 == it)
     assert(Decoder.decodeOutputVector(decoderState, ot).get._2 == encodedMt)
-    assert(Decoder.decodeOutputVector(decoderState, ot).get._1.size == compressionParams.f)
+    assert(Decoder.decodeOutputVector(decoderState, ot).get._1.size == encoderState.f)
 
     assert(decodedItOpt.isDefined)
     assert(decodedItOpt.get == it)
     assert(nextDecoderState.t == nextCs.t && nextDecoderState.f == nextCs.f && nextDecoderState.itMinusOne == it && nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
-    val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val decoded = Decoder.step(PocketExecSpec.decoderView(compressionParams), ot) 
+    val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
+    val decoded = Decoder.step(PocketExecSpec.decoderView(encoderState), ot) 
     decoded._1.isDefined && decoded._1.get == it
   })
 
 
   @ghost @inlineOnce @opaque
-  def mainStateSynchronizationTheorem(compressionParams: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
-    require(compressionParams.f == it.size)
+  def mainStateSynchronizationTheorem(encoderState: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
+    require(encoderState.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R) 
-    require(compressionParams.t > robustnessT || (ft && rt))
-    val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val decoderState = PocketExecSpec.decoderView(compressionParams)
+    require(encoderState.t > robustnessT || (ft && rt))
+    val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
+    val decoderState = PocketExecSpec.decoderView(encoderState)
     val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
-    lemmaDecodeOutputVector(compressionParams, it, pt, ft, rt, robustnessT)
+    lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
 
     assert(nextDecoderState.t == nextCs.t)
     assert(nextDecoderState.f == nextCs.f)
     assert(nextDecoderState.itMinusOne == it)
     assert(nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
-    val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
-    val (decodedItOpt, decoderStateAfter) = Decoder.step(PocketExecSpec.decoderView(compressionParams), ot) 
+    val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
+    val (decodedItOpt, decoderStateAfter) = Decoder.step(PocketExecSpec.decoderView(encoderState), ot) 
     decoderStateAfter == PocketExecSpec.decoderView(nextCs)
   })
 
   @ghost @inlineOnce @opaque
-  def traceRoundTripEncodingWithNoLossTheorem(compressionParams: CompressionState, inputTrace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
+  def traceRoundTripEncodingWithNoLossTheorem(encoderState: EncoderState, inputTrace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
     require(inputTrace.size == ptTrace.size && inputTrace.size == ftTrace.size && inputTrace.size == rtTrace.size && inputTrace.size == robustnessTTrace.size)
-    require(inputTrace.forall(it => it.size == compressionParams.f))
-    require(Encoder.paramsTraceValid(compressionParams.t, ftTrace, rtTrace, robustnessTTrace))
+    require(inputTrace.forall(it => it.size == encoderState.f))
+    require(Encoder.paramsTraceValid(encoderState.t, ftTrace, rtTrace, robustnessTTrace))
     decreases(inputTrace)
     inputTrace match {
       case Nil() => ()
@@ -80,14 +80,14 @@ object EncodeDecodeRoundTripProof {
         val ft = ftTrace.head
         val rt = rtTrace.head
         val robustnessT = robustnessTTrace.head
-        mainRoundTripTheorem(compressionParams, it, pt, ft, rt, robustnessT)
-        mainStateSynchronizationTheorem(compressionParams, it, pt, ft, rt, robustnessT)
-        val (ot, nextCs) = Encoder.step(compressionParams, it, pt, ft, rt, robustnessT)
+        mainRoundTripTheorem(encoderState, it, pt, ft, rt, robustnessT)
+        mainStateSynchronizationTheorem(encoderState, it, pt, ft, rt, robustnessT)
+        val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
         traceRoundTripEncodingWithNoLossTheorem(nextCs, t, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
     }
   }.ensuring(_ => {
-    val (packets, finalCs) = Encoder.encodeTrace(compressionParams, inputTrace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(compressionParams), packets)
+    val (packets, finalCs) = Encoder.encodeTrace(encoderState, inputTrace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+    val (decoded, finalDs) = Decoder.decodeTrace(PocketExecSpec.decoderView(encoderState), packets)
     decoded == inputTrace.map(it => Some(it)) && finalDs == PocketExecSpec.decoderView(finalCs)
   })
 
@@ -287,7 +287,7 @@ object EncodeDecodeRoundTripProof {
     * The packet's concatenations are kept out of this lemma on purpose.
     */
   @ghost @inlineOnce @opaque
-  def lemmaDecodeChain(st: DecompressionState, ot: List[Boolean], it: List[Boolean], mt: List[Boolean], mtFromHt: List[Boolean],
+  def lemmaDecodeChain(st: DecoderState, ot: List[Boolean], it: List[Boolean], mt: List[Boolean], mtFromHt: List[Boolean],
     xtSize: BigInt, xtEncoded: List[Boolean], afterXt: List[Boolean], xt: List[Boolean],
     vtBits: List[Boolean], afterVt: List[Boolean], vt: BigInt,
     et: List[Boolean], afterEt: List[Boolean], kt: List[Boolean], afterKt: List[Boolean], ct: List[Boolean], afterCt: List[Boolean],
@@ -339,7 +339,7 @@ object EncodeDecodeRoundTripProof {
     // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1),
     // cut as the decoder cuts it: o_t = RLE(X_t) v_t d_t q_t u_t = 10 0000 0 110 100.
     requireWitness({
-      val st = DecompressionState(0, 1, List(false), List(false))
+      val st = DecoderState(0, 1, List(false), List(false))
       val zero = List(false)                            // I_t, M_t and X_t
       val rle = List(true, false)                       // RLE of a vector of zeros: the terminator alone
       val vtBits = List(false, false, false, false)     // v_t = 0
@@ -363,7 +363,7 @@ object EncodeDecodeRoundTripProof {
 
   /** q_t, as lemmaDecodeChain consumes it: `afterHt` is q_t ++ u_t. */
   @ghost @inlineOnce @opaque
-  def lemmaDecodeQt(st: DecompressionState, mt: List[Boolean], mtFromHt: List[Boolean], dt: Boolean, ft: Boolean, qt: List[Boolean], ut: List[Boolean]): Unit = {
+  def lemmaDecodeQt(st: DecoderState, mt: List[Boolean], mtFromHt: List[Boolean], dt: Boolean, ft: Boolean, qt: List[Boolean], ut: List[Boolean]): Unit = {
     require(mt.size == st.f)
     require(dt ==> !ft)
     require(ft || mtFromHt == mt)
@@ -396,11 +396,11 @@ object EncodeDecodeRoundTripProof {
     * produced by Encoder.outputVector (written right-associated, i.e., as the decoder peels them off). Each field
     * is consumed in turn, using the invertibility of the sub functions (RLE, BIT_4, COUNT, BE).
     *
-    * What links the fields to the compressor's state is abstracted in the last two requires:
+    * What links the fields to the encoder's state is abstracted in the last two requires:
     * M_t is recoverable from h_t when f_t = 0, and I_t and I_{t-1} coincide outside of the selector when r_t = 0.
     */
   @ghost @inlineOnce @opaque
-  def lemmaDecodeFields(st: DecompressionState, it: List[Boolean], mt: List[Boolean], xt: List[Boolean], yt: List[Boolean], vt: BigInt, et: List[Boolean], kt: List[Boolean], ct: List[Boolean], dt: Boolean, ft: Boolean, rt: Boolean, qt: List[Boolean], ut: List[Boolean], selector: List[Boolean]): Unit = {
+  def lemmaDecodeFields(st: DecoderState, it: List[Boolean], mt: List[Boolean], xt: List[Boolean], yt: List[Boolean], vt: BigInt, et: List[Boolean], kt: List[Boolean], ct: List[Boolean], dt: Boolean, ft: Boolean, rt: Boolean, qt: List[Boolean], ut: List[Boolean], selector: List[Boolean]): Unit = {
     require(it.size == st.f && mt.size == st.f && xt.size == st.f && selector.size == st.f)
     require(0 <= vt && vt < 16)
     require(yt.size == hammingWeight(xt))
@@ -422,7 +422,7 @@ object EncodeDecodeRoundTripProof {
     require(rt || equalWhereSelectIsZero(it, st.itMinusOne, selector))
     // Witness: the first packet of a stream of 1-bit vectors, with the mask and the input sent in full (f_t = r_t = 1).
     requireWitness({
-      val st = DecompressionState(0, 1, List(false), List(false))
+      val st = DecoderState(0, 1, List(false), List(false))
       val it = List(false)
       val mt = List(false)
       val qt = List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
@@ -548,7 +548,7 @@ object EncodeDecodeRoundTripProof {
 
   /** For t > 0, the mask covers every bit that changed since I_{t-1} (bluebook section 4.2), so the bits outside of it can be copied from I_{t-1}. */
   @ghost @inlineOnce @opaque
-  def lemmaInputChangesInsideMask(params: CompressionState, it: List[Boolean], pt: Boolean): Unit = {
+  def lemmaInputChangesInsideMask(params: EncoderState, it: List[Boolean], pt: Boolean): Unit = {
     require(params.f == it.size && params.t > 0)
     params.lemmaInvariant()
     val mt = Encoder.updateMaskAndBuild(params, it, pt)._2
@@ -561,7 +561,7 @@ object EncodeDecodeRoundTripProof {
     * The decoder inverts Encoder.outputVector: unrolls the encoder down to the fields of the packet, and hands them to lemmaDecodeFields.
     */
   @ghost @inlineOnce @opaque
-  def lemmaDecodeOutputVector(params: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
+  def lemmaDecodeOutputVector(params: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(params.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R)
     require(params.t > robustnessT || (ft && rt))

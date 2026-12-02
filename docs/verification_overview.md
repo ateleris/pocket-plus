@@ -26,9 +26,9 @@ The package has these files:
 
 **States**
 
-- [`CompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L47) is the
+- [`EncoderState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L47) is the
   encoder state Sₜ: t, F, M₀, Iₜ₋₁, Bₜ₋₁, Mₜ₋₁ and the history of the last D's and p's.
-- [`DecompressionState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L74) is the
+- [`DecoderState`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L74) is the
   decoder state σₜ: t, F, Iₜ₋₁, Mₜ₋₁.
 - [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecCommon.scala#L97) is the function that projects the encoder state Sₜ to the decoder state σₜ.
 

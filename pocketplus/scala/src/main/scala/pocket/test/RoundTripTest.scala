@@ -23,12 +23,12 @@ object RoundTripTest {
     def randBits(): SList[Boolean] = toSList(IndexedSeq.fill(f)(rnd.nextInt(4) == 0))
 
     val m0 = randBits()
-    var params = CompressionState(
+    var params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )
     // The decompressor starts from garbage: f_0 = r_0 = 1 must be enough to synchronize it.
-    var st = DecompressionState(0, F, randBits(), randBits())
+    var st = DecoderState(0, F, randBits(), randBits())
     var it = randBits()
     var failure: Option[Failure] = None
     var t = 0
@@ -63,12 +63,12 @@ object RoundTripTest {
     import PocketExecSpec.*
     val F = BigInt(8)
     val m0 = build0(F)
-    val params = CompressionState(
+    val params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )
     val (packet, _) = Encoder.step(params, SList.fill(F)(true), pt = true, ft = true, rt = true, robustnessT = 0)
-    val st = DecompressionState(0, F, build0(F), build0(F))
+    val st = DecoderState(0, F, build0(F), build0(F))
     Decoder.step(st, packet)._1 == SSome(SList.fill(F)(true)) &&
       Decoder.step(st, packet ++ SList(false))._1.isEmpty &&
       Decoder.step(st, packet.take(packet.size - 1))._1.isEmpty

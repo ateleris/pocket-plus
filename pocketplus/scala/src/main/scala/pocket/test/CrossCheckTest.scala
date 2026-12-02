@@ -26,7 +26,7 @@ object CrossCheckTest {
 
     def randBits(): SList[Boolean] = toSList(IndexedSeq.fill(f)(rnd.nextBoolean()))
 
-    var params = CompressionState(
+    var params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )

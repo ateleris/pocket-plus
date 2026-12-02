@@ -7,10 +7,10 @@ import stainless.lang.StaticChecks.*
 import Utils.*
 
 /**
-  * Compressor: mask update (bluebook section 4) and encoding (bluebook section 5.3).
+  * Encoder: mask update (bluebook section 4) and encoding (bluebook section 5.3).
   */
 object Encoder {
-  import PocketExecSpec.{CompressionState, build0, isAllZero, MAX_R}
+  import PocketExecSpec.{EncoderState, build0, isAllZero, MAX_R}
 
   /**
     * Compute the new mask and the new build vector for the given time step t, based on the previous build and mask vectors, and the current input vector.
@@ -24,7 +24,7 @@ object Encoder {
     * @param mtMinusOne
     * @return
     */
-  def updateMaskAndBuild(params: CompressionState, it: List[Boolean], pt: Boolean): (List[Boolean], List[Boolean]) = {
+  def updateMaskAndBuild(params: EncoderState, it: List[Boolean], pt: Boolean): (List[Boolean], List[Boolean]) = {
     require(params.f == it.size)
     if (pt == false) {
       val newBuild: List[Boolean] with newBuild.size == params.f = if params.t > 0 then or(xor(it, params.itMinusOne), params.btMinusOne) else build0(params.f)
@@ -45,7 +45,7 @@ object Encoder {
     * @param params
     * @param mt
     */
-  def updateChangeVector(params: CompressionState, mt: List[Boolean]): List[Boolean] = {
+  def updateChangeVector(params: EncoderState, mt: List[Boolean]): List[Boolean] = {
     require(params.f == mt.size)
     if params.t > 0 then xor(mt, params.mtMinusOne) else build0(params.f)
   }.ensuring(res => res.size == params.f)
@@ -70,10 +70,10 @@ object Encoder {
   }
 
   /**
-    * Encodes a trace of input vectors, one Encoder.step per vector, threading the compression state. The i-th
+    * Encodes a trace of input vectors, one Encoder.step per vector, threading the encoder state. The i-th
     * step uses the i-th element of each parameter list. Returns the packets, in order, and the final state.
     */
-  def encodeTrace(startParams: CompressionState, inputVectors: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): (List[List[Boolean]], CompressionState) = {
+  def encodeTrace(startParams: EncoderState, inputVectors: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): (List[List[Boolean]], EncoderState) = {
     require(inputVectors.size == ptTrace.size && inputVectors.size == ftTrace.size && inputVectors.size == rtTrace.size && inputVectors.size == robustnessTTrace.size)
     require(inputVectors.forall(it => it.size == startParams.f))
     require(paramsTraceValid(startParams.t, ftTrace, rtTrace, robustnessTTrace))
@@ -90,18 +90,18 @@ object Encoder {
   /**
     * Advances one step: encodes `it` under `params` with the user-specified parameters of this step
     * (robustness level `robustnessT`, new-mask flag `pt`, send-mask flag `ft`, uncompressed flag `rt`,
-    * bluebook section 3.3.2), and derives the CompressionState for step t+1 from the resulting
+    * bluebook section 3.3.2), and derives the EncoderState for step t+1 from the resulting
     * mask/build/change state. For t <= R_t the blue book requires ft = rt = 1. The state keeps the
     * last min(t, 15) D_t's and p_t's, which is enough for any R_t (C_t is computed from `dts`, see compVt).
     * 
-    * @param params CompressionState at time step t
+    * @param params EncoderState at time step t
     * @param it input vector to compress at time step t
     * @param pt new-mask flag for this step (bluebook section 3.3.2) indicating whether the mask should be updated according to new predictable bits
     * @param ft send-mask flag for this step (bluebook section 3.3.2) indicating whether the mask should be sent in the output vector (must be true if t <= R_t)
     * @param rt uncompressed flag for this step (bluebook section 3.3.2) indicating whether the input vector should be sent uncompressed in the output vector (must be true if t <= R_t)
     * @param robustnessT robustness level for this step (also called R_t) (bluebook section 3.3.2), which is the number of previous steps to consider when computing the X_t vector
     */
-  def step(params: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): (List[Boolean], CompressionState) = {
+  def step(params: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): (List[Boolean], EncoderState) = {
     require(params.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R)
     require(params.t > robustnessT || (ft && rt)) // bluebook 3.3.2 c) and d)
@@ -127,7 +127,7 @@ object Encoder {
       ListSpecs.contentSubsetPreservesForall(consDts, newDts, (dv: List[Boolean]) => dv.size == params.f)
       assert(newDts.forall(dv => dv.size == params.f) && newDts.size == min(tNext, 15))
     })
-    val nextParams = CompressionState(
+    val nextParams = EncoderState(
       t = tNext, f = params.f, m0 = params.m0,
       pts = newPts,
       itMinusOne = it, btMinusOne = bt, mtMinusOne = mt, dts = newDts
@@ -147,7 +147,7 @@ object Encoder {
     * @param it
     * @return (output vector, bt, mt, dvect)
     */
-  def outputVector(params: CompressionState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): (List[Boolean], List[Boolean], List[Boolean], List[Boolean]) = {
+  def outputVector(params: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): (List[Boolean], List[Boolean], List[Boolean], List[Boolean]) = {
     require(params.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R)
     val (bt, mt) = updateMaskAndBuild(params, it, pt)
@@ -219,7 +219,7 @@ object Encoder {
     * @param params
     * @param robustnessT R_t
     */
-  def compVt(params: CompressionState, robustnessT: BigInt): BigInt = {
+  def compVt(params: EncoderState, robustnessT: BigInt): BigInt = {
     require(0 <= robustnessT && robustnessT <= MAX_R)
     ghostExpr(params.lemmaInvariant())
     if params.t - robustnessT <= 0 then robustnessT else robustnessT + params.dts.drop(robustnessT).takeWhile(isAllZero).size

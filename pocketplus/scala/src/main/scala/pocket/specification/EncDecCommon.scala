@@ -28,7 +28,7 @@ object PocketExecSpec {
 
     }
   /**
-    * Compression parameters as defined in the blue book (Section 3.3.2, page 3-4).
+    * Encoder state: the compression parameters as defined in the blue book (Section 3.3.2, page 3-4).
     * 
     * Note from the bluebook:
     *  The values of user-specified parameters Mo, Rt, ft, Pt, and it need not be known
@@ -44,7 +44,7 @@ object PocketExecSpec {
     * @param mtMinusOne mask vector at time step t-1
     * @param dts last min(t, 15) D_t's (used to compute X_t and C_t during encoding). The head is them most recent element, and at most D_{t-1}. This is NOT a parameter but some state.
     */
-  case class CompressionState(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boolean], itMinusOne: List[Boolean], btMinusOne: List[Boolean], mtMinusOne: List[Boolean], dts: List[List[Boolean]]) {
+  case class EncoderState(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boolean], itMinusOne: List[Boolean], btMinusOne: List[Boolean], mtMinusOne: List[Boolean], dts: List[List[Boolean]]) {
     require(paramsInvariant(t, f, m0, pts, itMinusOne, btMinusOne, mtMinusOne, dts))
 
     /** Whether the new-mask flag was set to one more than once over the current step (flag `pt`) and the
@@ -61,17 +61,17 @@ object PocketExecSpec {
   }
 
   /**
-  * Decompressor state at time step t. Unlike CompressionState it carries no user-specified
+  * Decoder state at time step t. Unlike [[EncoderState]] it carries no user-specified
   * parameter (M_0, R_t, p_t, f_t, r_t): the blue book guarantees they are all recoverable from the
-  * output vectors (section 3.1 and note of 3.3.2). Given F, the decompressor only needs the last
-  * reconstructed vector and a mask synchronized with the compressor's (section 2.1, a and b).
+  * output vectors (section 3.1 and note of 3.3.2). Given F, the decoder only needs the last
+  * reconstructed vector and a mask synchronized with the encoder's (section 2.1, a and b).
   *
   * @param t current time step, starting from 0
   * @param f size of the vectors, in bits
   * @param itMinusOne last reconstructed input vector, I_{t-1}
   * @param mtMinusOne mask vector at time step t-1, M_{t-1}
   */
-  case class DecompressionState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
+  case class DecoderState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
     require(t >= 0 && 1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
   }
 
@@ -89,22 +89,22 @@ object PocketExecSpec {
 
 
   /**
-    * The part of the compressor's state that the decompressor can track from the output vectors alone.
+    * The part of the encoder's state that the decoder can track from the output vectors alone.
     * The remaining fields cannot be recovered: p_t and B_{t-1} never reach the output (different
     * histories can yield identical output vectors), and f_{t+1}, r_{t+1} are only known once o_{t+1}
     * arrives.
     */
-  def decoderView(params: CompressionState): DecompressionState = {
+  def decoderView(params: EncoderState): DecoderState = {
     ghostExpr(params.lemmaInvariant())
-    DecompressionState(params.t, params.f, params.itMinusOne, params.mtMinusOne)
+    DecoderState(params.t, params.f, params.itMinusOne, params.mtMinusOne)
   }
 
   /**
-    * The decompressor is synchronized with the compressor when it holds the compressor's decoder view.
+    * The decoder is synchronized with the encoder when it holds the encoder's decoder view.
     * At t = 0 only t and f must match: f_0 = r_0 = 1 (section 3.3.2), so the first output vector
     * carries both the full mask and the uncompressed input.
     */
-  def inSync(params: CompressionState, st: DecompressionState): Boolean = {
+  def inSync(params: EncoderState, st: DecoderState): Boolean = {
     params.t == st.t && params.f == st.f && (params.t == 0 || decoderView(params) == st)
   }
 }

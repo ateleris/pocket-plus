@@ -7,21 +7,21 @@ import stainless.lang.StaticChecks.*
 import Utils.*
 
 /**
-  * Decompressor: inverts Encoder.step using only the output vectors (bluebook section 2.1).
+  * Decoder: inverts Encoder.step using only the output vectors (bluebook section 2.1).
   */
 object Decoder {
-  import PocketExecSpec.{DecompressionState, isAllZero}
+  import PocketExecSpec.{DecoderState, isAllZero}
   /**
     * Mirror of Encoder.step: consumes one output vector o_t of the given length, and returns
     * the reconstructed input vector I_t, the state for step t+1. If the vector o_t is not a well formed packet
     * for the given state, returns None and leaves the state unchanged.
     * IMPORTANT: /!\ This function assumes that the received o_t is the whole packet to decode.
     */
-  def step(st: DecompressionState, ot: List[Boolean]): (Option[List[Boolean]], DecompressionState) = {
+  def step(st: DecoderState, ot: List[Boolean]): (Option[List[Boolean]], DecoderState) = {
     decodeOutputVector(st, ot) match {
-      case Some((it, mt)) => (Some(it), DecompressionState(st.t + 1, st.f, it, mt))
+      case Some((it, mt)) => (Some(it), DecoderState(st.t + 1, st.f, it, mt))
       case None() => (None(), st)
-    }: (Option[List[Boolean]], DecompressionState)
+    }: (Option[List[Boolean]], DecoderState)
   }.ensuring(res => res match {
     case (Some(it), nextSt) => nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
     case (None(), nextSt) => nextSt == st
@@ -29,14 +29,14 @@ object Decoder {
 
   /**
     * Counterpart of Encoder.encodeTrace: decodes the packets one after the other with Decoder.step, threading
-    * the decompression state. Returns one result per packet, in order: Some(I_t) if the packet decoded, None if
+    * the decoder state. Returns one result per packet, in order: Some(I_t) if the packet decoded, None if
     * it is not well formed. A malformed packet leaves the state unchanged (as in Decoder.step) and decoding goes
     * on with the next packet, so the packets that decode successfully are still returned.
     *
-    * @param startState decompression state before the first packet
+    * @param startState decoder state before the first packet
     * @param packets output vectors o_t, o_{t+1}, ..., each one a whole packet
     */
-  def decodeTrace(startState: DecompressionState, packets: List[List[Boolean]]): (List[Option[List[Boolean]]], DecompressionState) = {
+  def decodeTrace(startState: DecoderState, packets: List[List[Boolean]]): (List[Option[List[Boolean]]], DecoderState) = {
     decreases(packets)
     packets match {
       case Nil() => (List[Option[List[Boolean]]](), startState)
@@ -60,7 +60,7 @@ object Decoder {
     * @param ot
     * @return (it, mt)
     */
-  def decodeOutputVector(st: DecompressionState, ot: List[Boolean]): Option[(List[Boolean], List[Boolean])] = {
+  def decodeOutputVector(st: DecoderState, ot: List[Boolean]): Option[(List[Boolean], List[Boolean])] = {
     // ht decoding
     val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, st.f)
     if xtSize == -1 then None()
