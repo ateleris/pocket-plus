@@ -20,3 +20,17 @@ import Utils.*
 case class DecoderState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
   require(t >= 0 && 1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
 }
+
+object DecoderState {
+
+  /**
+    * The part of the encoder's state that the decoder can track from the output vectors alone.
+    * The remaining fields cannot be recovered: p_t and B_{t-1} never reach the output (different
+    * histories can yield identical output vectors), and f_{t+1}, r_{t+1} are only known once o_{t+1}
+    * arrives.
+    */
+  def decoderView(params: EncoderState): DecoderState = {
+    ghostExpr(params.lemmaInvariant())
+    DecoderState(params.t, params.f, params.itMinusOne, params.mtMinusOne)
+  }
+}

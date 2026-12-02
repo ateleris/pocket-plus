@@ -18,9 +18,9 @@ The package has these files:
   the basic encoding functions of the blue book (section 5.2), the bit vector operations, and
   their round-trip lemmas.
 - [`EncoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncoderState.scala): the encoder state.
-- [`DecoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala): the decoder state.
+- [`DecoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala): the decoder state, and `decoderView`.
 - [`EncDecUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala):
-  what the encoder and the decoder share, and how their states relate.
+  what the encoder and the decoder share, and when their states are in sync.
 - [`Encoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala): the encoder.
 - [`Decoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala): the decoder.
 - [`RoundTripProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala):
@@ -32,7 +32,7 @@ The package has these files:
   encoder state Sₜ: t, F, M₀, Iₜ₋₁, Bₜ₋₁, Mₜ₋₁ and the history of the last D's and p's.
 - [`DecoderState`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala#L20) is the
   decoder state σₜ: t, F, Iₜ₋₁, Mₜ₋₁.
-- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala#L26) is the function that projects the encoder state Sₜ to the decoder state σₜ.
+- [`decoderView`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala#L32) is the function that projects the encoder state Sₜ to the decoder state σₜ.
 
 **Entry points**
 
@@ -45,20 +45,20 @@ The package has these files:
 
 **Main theorems** (in `object EncodeDecodeRoundTripProof`)
 
-- [`mainRoundTripTheorem`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L24):
+- [`mainRoundTripTheorem`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L25):
   decoding an encoded vector gives back the original vector, for every state, input and parameters.
-- [`mainStateSynchronizationTheorem`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L50):
+- [`mainStateSynchronizationTheorem`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L51):
   after one step, the decoder state equals `decoderView` of the next encoder state.
 
 Both are proved through
-[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L564),
+[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L565),
 which relies on these lemmas:
 
-- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L517):
+- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L518):
   Mₜ can be recovered from hₜ.
-- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L551):
+- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L552):
   the bits outside the mask are unchanged since Iₜ₋₁.
-- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L403):
+- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L404):
   each field of the packet is decoded in turn.
 
 **Invertibility of the sub-functions**
@@ -69,7 +69,7 @@ which relies on these lemmas:
 | `encodeNBits(·, 4, ·)` (BIT₄) | `decodeNBits` | [`lemmaEncodeNBitsDecodeNBitsRoundTrip`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L621) |
 | `countEncode` (COUNT) | `countDecodePrefix` | [`lemmaCountEncodeDecodeRoundTripWithSuffix`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L563) |
 | `bitExtractionFunction` (BE) | `bitInsertionFunction` (BI) | [`lemmaBitInsertionExtraction`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L546) |
-| `xor(m, leftShift(m))` | `maskFromDiff` | [`lemmaMaskFromDiff`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L271) |
+| `xor(m, leftShift(m))` | `maskFromDiff` | [`lemmaMaskFromDiff`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L272) |
 
 ## Running the verification and the tests
 

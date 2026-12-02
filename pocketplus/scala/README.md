@@ -66,9 +66,9 @@ instead (`./verify.sh --parallel N` checks N VCs at a time, and a Stainless opti
   - which uses the `decodeOutputVector` function which mirrors the `outputVector` function: specification/Decoder.scala:63
 
 - main invertibility theorems:
-  - `mainRoundTripTheorem`: specification/RoundTripProof.scala:24
+  - `mainRoundTripTheorem`: specification/RoundTripProof.scala:25
     - proves that the decoding an encoded vector returns the original vector, for all possible inputs and states
-  - `mainStateSynchronizationTheorem`: specification/RoundTripProof.scala:50
+  - `mainStateSynchronizationTheorem`: specification/RoundTripProof.scala:51
     - proves that the decoder state stays in sync with the encoder state, for all possible inputs and states, after encoding and decoding a vector
 
 - invertibility of sub-functions:
