@@ -1,0 +1,5 @@
+name       = "scala-identity"
+language   = "Scala"
+build      = "sbt --batch adapter"
+entrypoint = "build/adapter"
+example    = true
