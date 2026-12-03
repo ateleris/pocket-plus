@@ -8,11 +8,12 @@ import stainless.lang.StaticChecks
 import stainless.lang.StaticChecks.{Ensuring, WhileDecorations}
 import scala.annotation.tailrec
 import datastructure.arrays.BitArray
+import pocket.specification.*
 
 /**
   * Imperative implementation of the POCKET+ core (CCSDS 124.0-B-1), in the GenC-compatible
   * imperative subset of Stainless. This file sets the state layout and the entry points of the
-  * C API; the bodies are stubs until the refinement to [[PocketExecSpec]] is carried out.
+  * C API; the bodies are stubs until the refinement to the specification ([[pocket.specification]]) is carried out.
   *
   * Conventions:
   *  - Bit vectors and bit streams are [[datastructure.arrays.BitArray]]s: bits packed MSB first into
@@ -108,7 +109,7 @@ object PocketImperative {
     * the output and is specified by the bits it appends to those before that position, so that the calls compose
     * by concatenation, like the lists of the functional specification. */
   object BasicEncodingMut {
-    import BasicEncodingFunctions.*
+    import RunLengthEncDec.*
     import PocketExecSpecLemmas.*
 
     /** The first n bits of a, as a list. It is opaque: the functions below are specified by equations between

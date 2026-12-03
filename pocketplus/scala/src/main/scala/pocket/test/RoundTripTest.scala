@@ -2,9 +2,9 @@ package pocket.test
 
 import stainless.collection.{List as SList, Nil as SNil}
 import stainless.lang.{Some as SSome}
-import pocket.{Encoder, Decoder}
+import pocket.specification.{Encoder, Decoder, EncoderState, DecoderState}
 
-/** Round-trips randomized packet sequences through PocketExecSpec's Encoder.step and Decoder.step. */
+/** Round-trips randomized packet sequences through the specification's Encoder.step and Decoder.step. */
 object RoundTripTest {
   def toSList(a: Seq[Boolean]): SList[Boolean] = SList(a*)
   def bits(l: SList[Boolean]): String = l.toScala.map(b => if b then '1' else '0').mkString
@@ -15,7 +15,8 @@ object RoundTripTest {
     * per-step parameters (R_t, p_t, f_t, r_t). Checks that every step recovers I_t and that the decoder stays
     * in sync with the encoder. */
   def runSequence(f: Int, steps: Int, seed: Long): Option[Failure] = {
-    import pocket.PocketExecSpec.*
+    import EncoderState.build0
+    import DecoderState.decoderView
     val rnd = new scala.util.Random(seed)
     val F = BigInt(f)
 
@@ -23,12 +24,12 @@ object RoundTripTest {
     def randBits(): SList[Boolean] = toSList(IndexedSeq.fill(f)(rnd.nextInt(4) == 0))
 
     val m0 = randBits()
-    var params = CompressionState(
+    var params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )
     // The decompressor starts from garbage: f_0 = r_0 = 1 must be enough to synchronize it.
-    var st = DecompressionState(0, F, randBits(), randBits())
+    var st = DecoderState(0, F, randBits(), randBits())
     var it = randBits()
     var failure: Option[Failure] = None
     var t = 0
@@ -60,15 +61,16 @@ object RoundTripTest {
 
   /** A well formed packet with a trailing bit, or with its last bit cut off, must be rejected. */
   def malformedPacketsRejected(): Boolean = {
-    import pocket.PocketExecSpec.*
+    import EncoderState.build0
+    import DecoderState.decoderView
     val F = BigInt(8)
     val m0 = build0(F)
-    val params = CompressionState(
+    val params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )
     val (packet, _) = Encoder.step(params, SList.fill(F)(true), pt = true, ft = true, rt = true, robustnessT = 0)
-    val st = DecompressionState(0, F, build0(F), build0(F))
+    val st = DecoderState(0, F, build0(F), build0(F))
     Decoder.step(st, packet)._1 == SSome(SList.fill(F)(true)) &&
       Decoder.step(st, packet ++ SList(false))._1.isEmpty &&
       Decoder.step(st, packet.take(packet.size - 1))._1.isEmpty

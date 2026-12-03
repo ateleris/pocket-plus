@@ -4,6 +4,7 @@ import stainless.lang.{ghost => ghostExpr, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
+import pocket.specification.*
 
 /**
   * Lemmas about the functional specification ([[PocketExecSpec]]) that its own proofs do not need, and that the
@@ -16,7 +17,7 @@ import stainless.lang.StaticChecks.*
   * on the lemmas about machine integers of datastructure/Utils.scala.
   */
 object PocketExecSpecLemmas {
-  import BasicEncodingFunctions.*
+  import RunLengthEncDec.*
 
   // --------------------------------------------------------------- FIXED-WIDTH ENCODING (encodeNBits) ---------------------------------------------------------------
   // For writeBits: encodeNBits of the specification, stated on machine integers.

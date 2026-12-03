@@ -2,8 +2,9 @@ package pocket
 
 import stainless.collection.*
 import pocket.old.{Decompressor, DecompressorState}
+import pocket.specification.{Encoder, EncoderState}
 
-/** Runnable demo built directly on [[PocketExecSpec]] / [[Encoder]] — the Stainless-verified,
+/** Runnable demo built directly on [[Encoder]] — the Stainless-verified,
  *  `List[Boolean]`-based spec — rather than the GenC-oriented [[PocketPlus]] array implementation
  *  (which is only used here, on the decoding side, as an independent cross-check).
  *
@@ -23,7 +24,7 @@ object Main {
   def bits(a: Array[Boolean]): String = a.map(b => if b then '1' else '0').mkString
 
   def main(args: Array[String]): Unit = {
-    import PocketExecSpec.*
+    import EncoderState.build0
 
     val f = F.toInt
     val m0 = build0(F)
@@ -33,8 +34,8 @@ object Main {
 
     // Encodes `it` under `params` via Encoder.step, decodes the packet with the
     // array-based Decompressor, and returns the next step's parameters.
-    def step(label: String, params: CompressionState, it: List[Boolean],
-        pt: Boolean, ft: Boolean, rt: Boolean): CompressionState = {
+    def step(label: String, params: EncoderState, it: List[Boolean],
+        pt: Boolean, ft: Boolean, rt: Boolean): EncoderState = {
       val (packet, nextParams) = Encoder.step(params, it, pt, ft, rt, robustnessT = 0)
 
       val packetArr = toArray(packet)
@@ -53,7 +54,7 @@ object Main {
     // t = 0: with robustnessT = 0, t <= robustnessT forces ft = rt = true — the first
     // packet must always go out uncompressed so the decompressor can bootstrap.
     val it0 = List(true, false, true, false, false, false, true, true)
-    val params0 = CompressionState(
+    val params0 = EncoderState(
       t = 0, f = F, m0 = m0, pts = Nil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = Nil()
     )

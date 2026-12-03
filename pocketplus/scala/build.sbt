@@ -7,7 +7,15 @@ val stainlessVersion = "0.11.2"
 // The files Stainless verifies (the `verify` project) and translates to C (the `genc` task). Their
 // paths are relative to src/main/scala/pocket.
 val verifiedSources = Seq(
-  "PocketExecSpec.scala",
+  "specification/RunLengthEncDec.scala",
+  "specification/EncoderState.scala",
+  "specification/DecoderState.scala",
+  "specification/EncDecUtils.scala",
+  "specification/BitVectors.scala",
+  "specification/ListUtils.scala",
+  "specification/Encoder.scala",
+  "specification/Decoder.scala",
+  "specification/RoundTripProof.scala",
   "PocketImperative.scala",
   "PocketExecSpecLemmas.scala",
   "ListLemmas.scala",
@@ -22,7 +30,15 @@ val gencSources = Seq(
   "PocketImperative.scala",
   "datastructure/arrays/BitArray.scala",
   "datastructure/Utils.scala",
-  "PocketExecSpec.scala",
+  "specification/RunLengthEncDec.scala",
+  "specification/EncoderState.scala",
+  "specification/DecoderState.scala",
+  "specification/EncDecUtils.scala",
+  "specification/BitVectors.scala",
+  "specification/ListUtils.scala",
+  "specification/Encoder.scala",
+  "specification/Decoder.scala",
+  "specification/RoundTripProof.scala",
   "PocketExecSpecLemmas.scala",
   "ListLemmas.scala",
 )
