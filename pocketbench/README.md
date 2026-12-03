@@ -14,8 +14,8 @@ this one: the `ccsds124` reference repo is an external checkout reached through 
 adapters, `pocketrust-u32` and `pocketrust-u64`, one per block width (its `block32` / `block64`
 features); both build the one adapter crate in `adapters/pocketrust/`. pocketplus also runs as two
 adapters: `pocketplus`, the C that Stainless GenC generates, and `pocketplus-scala`, its functional
-specification (`PocketExecSpec.scala`) run on the JVM. Both need Java and the Stainless install from
-`../pocketplus/install.sh`.
+specification (`pocket.specification`) run on the JVM. Both need Java and sbt, which fetches Scala
+and Stainless from Maven Central.
 
 ## Quick start
 

@@ -1,16 +1,16 @@
 /* pocketplus-scala pocketbench adapter: per-packet hooks over Encoder.step and Decoder.step of
- * pocketplus's functional specification (PocketExecSpec.scala), run on the JVM. */
+ * pocketplus's functional specification (package pocket.specification), run on the JVM. */
 package pocketplusscala
 
 import pocketbench.adapter.{Codec, Decoded, HookError, Plumbing, Record}
-import pocket.{BasicEncodingFunctions, Decoder, Encoder}
-import pocket.PocketExecSpec.{CompressionState, DecompressionState, build0}
+import pocket.specification.{Decoder, DecoderState, EncDecUtils, Encoder, EncoderState, RunLengthEncDec}
+import pocket.specification.EncoderState.build0
 import stainless.collection.{Cons, List as SList, Nil as SNil}
 import stainless.lang.{Some as SSome}
 
 object Adapter extends Codec {
-  final class Enc(val f: Int, var params: CompressionState)
-  final class Dec(val f: Long, var state: Option[DecompressionState])
+  final class Enc(val f: Int, var params: EncoderState)
+  final class Dec(val f: Long, var state: Option[DecoderState])
 
   val buildProfile = "Stainless dotc to JVM bytecode, List[Boolean] / BigInt specification"
   val limitations =
@@ -19,8 +19,8 @@ object Adapter extends Codec {
       "f_t = r_t = 1 while t <= R_t) are not representable; no packet-loss handling and no " +
       "decoding with F unknown (every packet reports failed)"
 
-  private val MaxF: Long = BasicEncodingFunctions.MAX_F.toLong
-  private val MaxR: Int = pocket.PocketExecSpec.MAX_R.toInt
+  private val MaxF: Long = RunLengthEncDec.MAX_F.toLong
+  private val MaxR: Int = EncDecUtils.MAX_R.toInt
 
   private def stride(f: Long): Int = ((f + 7) / 8).toInt
 
@@ -53,7 +53,7 @@ object Adapter extends Codec {
   def encCreate(f: Option[Long], mask: Option[Record]): Enc = (f, mask) match {
     case (Some(fv), Some(m)) if fv >= 1 && fv <= MaxF && m.data.length == stride(fv) =>
       val m0 = toBits(m.data, fv)
-      Enc(fv.toInt, CompressionState(0, fv, m0, SNil(), build0(fv), build0(fv), m0, SNil()))
+      Enc(fv.toInt, EncoderState(0, fv, m0, SNil(), build0(fv), build0(fv), m0, SNil()))
     case _ => throw HookError.notRepresentable
   }
 
@@ -74,7 +74,7 @@ object Adapter extends Codec {
   def decCreate(f: Long, records: IndexedSeq[Record]): Dec =
     if (f == 0) Dec(0, None)
     else if (f > MaxF) throw HookError.notRepresentable
-    else Dec(f, Some(DecompressionState(0, f, build0(f), build0(f))))
+    else Dec(f, Some(DecoderState(0, f, build0(f), build0(f))))
 
   def decPacket(state: Dec, data: Array[Byte], declaredBits: Long, availBits: Long): Decoded =
     state.state match {

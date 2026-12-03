@@ -1,6 +1,6 @@
 name        = "pocketplus-scala"
 language    = "Scala (pocketplus functional specification, JVM)"
 source      = "../pocketplus"
-build       = "make SOURCE={source}"
+build       = "sbt --batch -Dpocketplus.source={source} adapter"
 entrypoint  = "build/adapter"
 version_cmd = "java --version"

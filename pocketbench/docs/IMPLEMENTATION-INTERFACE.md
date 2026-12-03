@@ -25,7 +25,7 @@ pocketbench/
     common/            # NOT an adapter (no adapter.toml, so discovery skips it): shared plumbing
       c/               #   adapter_common.{h,c}   - used by reference-c, reference-cpp, pocketplus
       rust/            #   pocketbench-adapter/   - used by pocketrust-u32, pocketrust-u64
-      scala/           #   Plumbing.scala, build.sh - used by pocketplus-scala
+      scala/           #   Plumbing.scala         - used by pocketplus-scala
     mock/              # self-contained identity codec: the worked example for an interpreted impl
       adapter.toml
       adapter.py
@@ -37,7 +37,7 @@ pocketbench/
     pocketrust-u32/    # adapter.toml only: builds ../pocketrust with --features block32
     pocketrust-u64/    # adapter.toml only: builds ../pocketrust with --features block64
     pocketplus/        # C wrapper over the Stainless GenC output and its pp_* shim
-    pocketplus-scala/  # JVM wrapper over pocketplus's functional specification (PocketExecSpec)
+    pocketplus-scala/  # JVM wrapper over pocketplus's functional specification (pocket.specification)
 ```
 
 Only the adapters are committed, and the codecs live entirely outside this repo so that no second
@@ -156,10 +156,11 @@ contract once per language, and the compiled adapters supply only per-packet hoo
 The plumbing owns flag parsing, the container, the warmup + timed loop (per iteration: create,
 every packet, destroy), output sizing and the summary. `adapters/mock/adapter.py` is the Python
 copy; `tests/test_plumbing.py` runs the same behaviours against all four through identity fixtures
-(`tests/fixtures/adapters/{c,rust,scala}-identity`), so the copies cannot drift. The Scala copy is
-compiled by `common/scala/build.sh` with the Scala compiler bundled in the Stainless jar that
-`pocketplus/install.sh` installs, so it needs Java but neither sbt nor a separate Scala install;
-`scala-identity` skips when that install is absent.
+(`tests/fixtures/adapters/{c,rust,scala}-identity`), so the copies cannot drift. Each Scala adapter
+is an sbt build (`build.sbt`) that compiles its own `src/` together with `common/scala/` and writes
+`build/adapter`, a launcher for the compiled classes. pocketplus-scala compiles with the Stainless
+compiler plugin and the settings of `pocketplus/scala/build.sbt`, so ghost code (lemmas and proofs)
+is removed rather than run; `scala-identity` uses plain Scala 3.
 
 ## Discovery and the two presence gates
 
