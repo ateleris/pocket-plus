@@ -29,7 +29,7 @@ env:
 jobs:
   unit:
     name: unit (framework tests)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     defaults:
       run:
         working-directory: pocketbench
@@ -49,10 +49,13 @@ jobs:
       - name: Sync dependencies
         run: uv sync
 
-      # The Scala compiler for pocketplus-scala and the scala-identity plumbing fixture.
-      - uses: ./.github/actions/setup-stainless
+      # sbt builds pocketplus-scala and the scala-identity plumbing fixture; it gets Scala and
+      # Stainless from Maven Central.
+      - uses: actions/setup-java@v4
         with:
-          platform: linux
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
 
       # No ccsds124 checkout in this job, so everything that needs it skips rather than fails: the
       # reference-* adapters resolve their `source` under ${ccsds124_root}, and the reference
@@ -64,7 +67,7 @@ jobs:
 
   integration:
     name: integration (build + validate, all real impls)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     defaults:
       run:
         working-directory: pocketbench
@@ -82,10 +85,14 @@ jobs:
           ref: ${{ env.CCSDS124_REF }}
           path: pocketbench/implementations/ccsds124
 
-      - name: Install C/C++ toolchain
+      - name: Check C/C++ toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential
+          for tool in gcc g++ make; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "::error::$tool is required on the self-hosted runner"
+              exit 1
+            fi
+          done
 
       - name: Install Rust (edition 2024 crates need >= 1.85)
         uses: dtolnay/rust-toolchain@stable
@@ -99,9 +106,11 @@ jobs:
       - name: Sync dependencies
         run: uv sync
 
-      - uses: ./.github/actions/setup-stainless
+      - uses: actions/setup-java@v4
         with:
-          platform: linux
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
 
       # Every adapter except pocketplus, for the reason given in the unit job.
       - name: Build adapters

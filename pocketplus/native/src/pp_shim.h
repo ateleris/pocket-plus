@@ -2,14 +2,15 @@
  * pp_shim — hand-written, malloc-backed lifecycle + ABI over the GenC-generated POCKET+ codec
  * (scala/src/main/scala/pocket/PocketImperative.scala).
  *
- * The generated entry points take a state struct full of bit arrays (a (uint8_t*, int32_t) view and
- * a size in bits) that the caller must allocate, and assert their preconditions. This shim hides
+ * The generated entry points take a state struct full of bit arrays (a (uint32_t*, int32_t) word
+ * buffer and a size in bits) that the caller must allocate, and assert their preconditions. This shim hides
  * the struct behind opaque handles, allocates every buffer once at creation (R-PERF-04), and checks
  * the arguments before each call so a bad argument returns PP_ERR_ARGUMENT instead of tripping an
  * assert (R-PERF-07). Generated code is unchanged.
  *
  * Vectors of f bits are packed MSB first into pp_bytes_per_vector(f) bytes; the unused low bits of
  * the last byte must be zero. Every vector buffer passed to or from a call has exactly that size.
+ * The shim copies them into and out of the word buffers of the generated code, kept in the handle.
  */
 #ifndef PP_SHIM_H
 #define PP_SHIM_H
@@ -35,6 +36,7 @@ extern "C" {
 #define PP_ERR_CAPACITY  (-1) /* output buffer too small for this vector */
 #define PP_ERR_MALFORMED (-2) /* packet fails a validity check (green book 3.3.6) */
 #define PP_ERR_ARGUMENT  (-3) /* argument out of range or inconsistent with the state */
+#define PP_ERR_MEMORY    (-4) /* the shim could not allocate a buffer for the packet */
 
 typedef struct PPCompressor   PPCompressor;
 typedef struct PPDecompressor PPDecompressor;
@@ -51,7 +53,8 @@ PP_API PPCompressor* pp_compressor_create(int32_t f, const uint8_t* initial_mask
 PP_API void          pp_compressor_free(PPCompressor* c);
 /* Compresses input I_t with the parameters of this step (blue book 3.3.2): robustness level R_t in
    0..7, p_t, f_t and r_t; f_t and r_t must be set while t <= R_t. Writes o_t into out, of
-   (out_capacity_bits + 7) / 8 bytes, and returns its length in bits, or a negative error code. */
+   (out_capacity_bits + 7) / 8 bytes, and returns its length in bits, or a negative error code.
+   The unused low bits of the last byte written are zero. */
 PP_API int32_t       pp_compress(PPCompressor* c, const uint8_t* input, int32_t robustness,
                                  bool new_mask_flag, bool send_mask_flag, bool uncompressed_flag,
                                  uint8_t* out, int32_t out_capacity_bits);
