@@ -19,7 +19,7 @@ The package has these files:
   their round-trip lemmas.
 - [`EncoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncoderState.scala): the encoder state.
 - [`DecoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala): the decoder state, and `decoderView`.
-- [`EncDecUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala):
+- [`Utils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Utils.scala):
   what the encoder and the decoder share, and when their states are in sync.
 - [`Encoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala): the encoder.
 - [`Decoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala): the decoder.

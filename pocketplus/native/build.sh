@@ -23,7 +23,7 @@ scala_srcs=(
   "$scala_dir/specification/RunLengthEncDec.scala"
   "$scala_dir/specification/EncoderState.scala"
   "$scala_dir/specification/DecoderState.scala"
-  "$scala_dir/specification/EncDecUtils.scala"
+  "$scala_dir/specification/Utils.scala"
   "$scala_dir/specification/Encoder.scala"
   "$scala_dir/specification/Decoder.scala"
   "$scala_dir/specification/RoundTripProof.scala"
