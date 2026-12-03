@@ -8,6 +8,8 @@ wrongly.
 
 Checked in the order the ccsds124 C crossvalidation encoder checks them, per packet: R, then the
 init phase (CCSDS 124.0-B-1 3.3.2) from the flag byte, then, once the field is complete, its padding.
+The init phase follows the blue book (f_t = r_t = 1 while t <= R_t); the C encoder also accepts
+f_0 = 0 when R_0 = 0, which no suite vector exercises.
 A truncated input breaks no rule: the suite only expects nothing for the incomplete packet.
 """
 
@@ -65,7 +67,7 @@ def first_violation(data: bytes) -> Violation | None:
         r = flag & 0x0F
         if r > MAX_R:
             return Violation(t, RULE_R)
-        if t <= r and (not flag & _R_FLAG or (r > 0 and not flag & _F_FLAG)):
+        if t <= r and not (flag & _R_FLAG and flag & _F_FLAG):
             return Violation(t, RULE_INIT)
         if len(data) - pos < stride:
             return None

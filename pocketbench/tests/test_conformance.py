@@ -35,9 +35,9 @@ def _mock_prepared() -> Prepared:
     return Prepared(adapter=mock, capabilities=adapter.capabilities(mock))
 
 
-# 0x10 at t = 0 satisfies the init phase for R = 0, so a default vector breaks no input rule.
+# 0x50 (f and r) at t = 0 satisfies the init phase for R = 0, so a default vector breaks no input rule.
 def _raw_config(fields: list[bytes], flags: list[int] | None = None, f: int = 16) -> bytes:
-    flags = flags or [0x10] + [0] * (len(fields) - 1)
+    flags = flags or [0x50] + [0] * (len(fields) - 1)
     body = b"".join(bytes([fl]) + fd for fl, fd in zip(flags, fields))
     return f.to_bytes(4, "big") + bytes((f + 7) // 8) + body
 
@@ -66,7 +66,7 @@ def test_run_counts_a_matching_vector_as_passed(tmp_path):
 def test_run_reports_failing_vectors_and_why(tmp_path):
     data_dir = tmp_path / "data"
     _vector(data_dir, "encoder", "encoder_sequence_0000", _raw_config([b"HE"]))
-    _vector(data_dir, "encoder", "encoder_sequence_0001", _raw_config([b"AB", b"CD"], [0x10, 0x80]))
+    _vector(data_dir, "encoder", "encoder_sequence_0001", _raw_config([b"AB", b"CD"], [0x50, 0x80]))
     _vector(data_dir, "encoder", "encoder_sequence_0002", _raw_config([b"HE"]))
     _vector(data_dir, "encoder", "encoder_sequence_0003", _raw_config([b"HE"]))
     manifest = {
@@ -126,7 +126,7 @@ def test_a_crashing_codec_is_one_failed_vector_and_the_sweep_continues(tmp_path)
 
 def _mixed_suite(data_dir: Path) -> dict:
     """Vectors that pass, stop, mismatch and lack a manifest entry, in that order of names."""
-    cases = [([b"HE"], None, b"HE"), ([b"AB", b"CD"], [0x10, 0x80], b"ABCD"),
+    cases = [([b"HE"], None, b"HE"), ([b"AB", b"CD"], [0x50, 0x80], b"ABCD"),
              ([b"HE"], None, b"XX"), ([b"HE"], None, None)] * 3
     manifest = {}
     for i, (fields, flags, expected) in enumerate(cases):
@@ -163,7 +163,7 @@ def test_a_crash_in_a_parallel_sweep_is_still_one_failed_vector(tmp_path):
 
 def test_a_failure_names_the_input_rule_and_whether_the_codec_encoded_past_it(tmp_path):
     data_dir = tmp_path / "data"
-    _vector(data_dir, "encoder", "encoder_sequence_0000", _raw_config([b"HE", b"LL"], [0x10, 0x08]))
+    _vector(data_dir, "encoder", "encoder_sequence_0000", _raw_config([b"HE", b"LL"], [0x50, 0x08]))
     _vector(data_dir, "encoder", "encoder_sequence_0001", _raw_config([b"HE"], [0x00]))
     _vector(data_dir, "encoder", "encoder_sequence_0002", _raw_config([b"HE"]))
     manifest = {
@@ -194,7 +194,7 @@ def test_a_failure_names_the_input_rule_and_whether_the_codec_encoded_past_it(tm
 def test_a_codec_stopping_before_the_invalid_packet_is_told_apart(tmp_path):
     data_dir = tmp_path / "data"
     _vector(data_dir, "encoder", "encoder_sequence_0000",
-            _raw_config([b"AB", b"CD", b"EF"], [0x10, 0x80, 0x08]))
+            _raw_config([b"AB", b"CD", b"EF"], [0x50, 0x80, 0x08]))
     manifest = {"/encoder_output/encoder_sequence_0000.124": _entry(b"ABCD")}
     result = conformance.run(_mock_prepared(), data_dir=data_dir, manifest=manifest, mode="encoder")
     assert result.reasons["encoder_sequence_0000.124"].endswith(
@@ -203,7 +203,7 @@ def test_a_codec_stopping_before_the_invalid_packet_is_told_apart(tmp_path):
 
 def test_rule_counts_cover_only_encoder_failures_in_a_both_mode_run(tmp_path):
     data_dir = tmp_path / "data"
-    _vector(data_dir, "encoder", "encoder_sequence_0000", _raw_config([b"HE", b"LL"], [0x10, 0x08]))
+    _vector(data_dir, "encoder", "encoder_sequence_0000", _raw_config([b"HE", b"LL"], [0x50, 0x08]))
     _vector(data_dir, "decoder", "decoder_sequence_00000",
             b"\x00" + (16).to_bytes(4, "big") + b"\xaa\xbb")
     manifest = {

@@ -504,7 +504,7 @@ def test_api_explain_names_the_broken_input_rule(tmp_path):
     data = tmp_path / "suite"
     for sub in ("encoder_input", "encoder_output"):
         (data / sub).mkdir(parents=True)
-    vector = (16).to_bytes(4, "big") + bytes(2) + b"\x10HE" + b"\x08LL"
+    vector = (16).to_bytes(4, "big") + bytes(2) + b"\x50HE" + b"\x08LL"
     (data / "encoder_input" / "encoder_sequence_0009.raw+config").write_bytes(vector)
     (data / "encoder_output" / "encoder_sequence_0009.124").write_bytes(b"HE")
     (r,) = _pb(tmp_path, data).explain("encoder_sequence_0009", build=False).results
