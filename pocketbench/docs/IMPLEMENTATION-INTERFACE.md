@@ -136,8 +136,11 @@ its types cannot hold, a field of the wrong length). A codec without a concept (
 F) implements the hook honestly and fails the cases that need it.
 
 The one exception is pocketplus-scala: the specification's preconditions are proven by Stainless,
-not checked at run time, so its adapter refuses input outside them (R_t > 7, f_t or r_t cleared
-while t <= R_t) as not representable. Every other codec must handle such input itself.
+not checked at run time, so its adapter refuses input outside them as not representable, using the
+specification's own `EncoderState.paramsInvariant` (F in 1..65535) and `Encoder.paramsTraceValid`
+(R_t <= 7, f_t = r_t = 1 while t <= R_t).
+`tests/test_encoder_rules_match_the_spec.py` checks that it stops exactly where `encoder_rules.py`
+finds the first broken rule. Every other codec must handle such input itself.
 `tests/test_malformed_input.py` feeds every adapter invalid flags, an invalid F, and truncated,
 overlong, bit-flipped and random packets, and accepts only a codec error or a decode status: never
 a crash, a hang or a malformed output.

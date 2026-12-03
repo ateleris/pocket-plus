@@ -3,7 +3,7 @@
 package pocketplusscala
 
 import pocketbench.adapter.{Codec, Decoded, HookError, Plumbing, Record}
-import pocket.specification.{Decoder, DecoderState, EncDecUtils, Encoder, EncoderState, RunLengthEncDec}
+import pocket.specification.{Decoder, DecoderState, Encoder, EncoderState, RunLengthEncDec}
 import pocket.specification.EncoderState.build0
 import stainless.collection.{Cons, List as SList, Nil as SNil}
 import stainless.lang.{Some as SSome}
@@ -15,12 +15,12 @@ object Adapter extends Codec {
   val buildProfile = "Stainless dotc to JVM bytecode, List[Boolean] / BigInt specification"
   val limitations =
     "functional specification (List[Boolean], BigInt), far slower than the codecs, so for " +
-      "validation, not timing; packets up to 65535 bits; Encoder.step's preconditions (F, R <= 7, " +
-      "f_t = r_t = 1 while t <= R_t) are not representable; no packet-loss handling and no " +
-      "decoding with F unknown (every packet reports failed)"
+      "validation, not timing; packets up to 65535 bits; input that fails EncoderState.paramsInvariant " +
+      "(F in 1..65535) or Encoder.paramsTraceValid (R <= 7, f_t = r_t = 1 while t <= R_t) is not " +
+      "representable; " +
+      "no packet-loss handling and no decoding with F unknown (every packet reports failed)"
 
   private val MaxF: Long = RunLengthEncDec.MAX_F.toLong
-  private val MaxR: Int = EncDecUtils.MAX_R.toInt
 
   private def stride(f: Long): Int = ((f + 7) / 8).toInt
 
@@ -51,9 +51,12 @@ object Adapter extends Codec {
   }
 
   def encCreate(f: Option[Long], mask: Option[Record]): Enc = (f, mask) match {
-    case (Some(fv), Some(m)) if fv >= 1 && fv <= MaxF && m.data.length == stride(fv) =>
+    case (Some(fv), Some(m)) if m.data.length == stride(fv) =>
       val m0 = toBits(m.data, fv)
-      Enc(fv.toInt, EncoderState(0, fv, m0, SNil(), build0(fv), build0(fv), m0, SNil()))
+      val b0 = build0(fv)
+      if (!EncoderState.paramsInvariant(0, fv, m0, SNil(), b0, b0, m0, SNil()))
+        throw HookError.notRepresentable
+      Enc(fv.toInt, EncoderState(0, fv, m0, SNil(), b0, b0, m0, SNil()))
     case _ => throw HookError.notRepresentable
   }
 
@@ -62,8 +65,9 @@ object Adapter extends Codec {
     val ft = (flag & 0x40) != 0
     val pt = (flag & 0x20) != 0
     val rt = (flag & 0x10) != 0
-    if (field.length != stride(state.f) || robustness > MaxR ||
-        !(state.params.t > robustness || (ft && rt)))
+    if (field.length != stride(state.f) ||
+        !Encoder.paramsTraceValid(state.params.t, Cons(ft, SNil()), Cons(rt, SNil()),
+          Cons(BigInt(robustness), SNil())))
       throw HookError.notRepresentable
     val (packet, next) =
       Encoder.step(state.params, toBits(field, state.f), pt, ft, rt, BigInt(robustness))
