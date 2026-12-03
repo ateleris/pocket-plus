@@ -4,7 +4,7 @@ import stainless.lang.{ghost => ghostExpr, Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
-import Utils.*
+import BitVectors.*
 import DecoderState.decoderView
 
 /** What the encoder and the decoder share: helpers, and when their states are in sync. */

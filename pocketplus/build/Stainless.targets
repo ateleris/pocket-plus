@@ -8,7 +8,7 @@
        A real Target (not a PreBuildEvent) so the Inputs/Outputs up-to-date check works. -->
   <Target Name="GenCFromScala"
           BeforeTargets="ClCompile"
-          Inputs="$(ScalaSource);$(BitArraySource);$(UtilsSource);$(SpecRunLengthEncDecSource);$(SpecEncoderStateSource);$(SpecDecoderStateSource);$(SpecUtilsSource);$(SpecEncoderSource);$(SpecDecoderSource);$(SpecProofSource);$(SpecLemmasSource);$(ListLemmasSource)"
+          Inputs="$(ScalaSource);$(BitArraySource);$(UtilsSource);$(SpecRunLengthEncDecSource);$(SpecEncoderStateSource);$(SpecDecoderStateSource);$(SpecUtilsSource);$(SpecBitVectorsSource);$(SpecListUtilsSource);$(SpecEncoderSource);$(SpecDecoderSource);$(SpecProofSource);$(SpecLemmasSource);$(ListLemmasSource)"
           Outputs="$(GenCSource);$(GenCHeader)">
     <MakeDir Directories="$(GenCDir)" />
     <Message Importance="high" Text="[GenC] PocketImperative.scala -&gt; pocketplus.c" />

@@ -4,7 +4,7 @@ import stainless.lang.{ghost => ghostExpr, Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
-import Utils.*
+import BitVectors.*
 
 /**
   * Encoder: mask update (bluebook section 4) and encoding (bluebook section 5.3).

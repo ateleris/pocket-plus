@@ -4,7 +4,7 @@ import stainless.lang.{ghost => ghostExpr, Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
-import Utils.*
+import BitVectors.*
 
 /**
   * Decoder state at time step t. Unlike [[EncoderState]] it carries no user-specified

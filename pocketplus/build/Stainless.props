@@ -16,7 +16,9 @@
     <SpecRunLengthEncDecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RunLengthEncDec.scala</SpecRunLengthEncDecSource>
     <SpecEncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncoderState.scala</SpecEncoderStateSource>
     <SpecDecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\DecoderState.scala</SpecDecoderStateSource>
-    <SpecUtilsSource>$(RepoRoot)scala\src\main\scala\pocket\specification\Utils.scala</SpecUtilsSource>
+    <SpecUtilsSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncDecUtils.scala</SpecUtilsSource>
+    <SpecBitVectorsSource>$(RepoRoot)scala\src\main\scala\pocket\specification\BitVectors.scala</SpecBitVectorsSource>
+    <SpecListUtilsSource>$(RepoRoot)scala\src\main\scala\pocket\specification\ListUtils.scala</SpecListUtilsSource>
     <SpecEncoderSource>$(RepoRoot)scala\src\main\scala\pocket\specification\Encoder.scala</SpecEncoderSource>
     <SpecDecoderSource>$(RepoRoot)scala\src\main\scala\pocket\specification\Decoder.scala</SpecDecoderSource>
     <SpecProofSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RoundTripProof.scala</SpecProofSource>

@@ -15,14 +15,15 @@ decoding gives back every input vector and that the decoder stays in sync with t
 The package has these files:
 
 - [`RunLengthEncDec.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala):
-  the basic encoding functions of the blue book (section 5.2), the bit vector operations, and
-  their round-trip lemmas.
+  the basic encoding functions of the blue book (section 5.2) and their round-trip lemmas.
 - [`EncoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncoderState.scala): the encoder state.
 - [`DecoderState.scala`](../pocketplus/scala/src/main/scala/pocket/specification/DecoderState.scala): the decoder state, and `decoderView`.
-- [`Utils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Utils.scala):
+- [`EncDecUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/EncDecUtils.scala):
   what the encoder and the decoder share, and when their states are in sync.
 - [`Encoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala): the encoder.
 - [`Decoder.scala`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala): the decoder.
+- [`BitVectors.scala`](../pocketplus/scala/src/main/scala/pocket/specification/BitVectors.scala): the bit vector operations (XOR, OR, NOT, left shift, …).
+- [`ListUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/ListUtils.scala): lemmas about lists.
 - [`RoundTripProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala):
   the round-trip proof, for one packet and for a trace.
 
@@ -43,7 +44,7 @@ The package has these files:
   - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
     mirrors `outputVector`: it reads oₜ field by field and returns `None` on a malformed packet.
 
-**Main theorems** (in `object EncodeDecodeRoundTripProof`)
+**Main theorems** (in `object RoundTripProof`)
 
 - [`mainRoundTripTheorem`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L25):
   decoding an encoded vector gives back the original vector, for every state, input and parameters.

@@ -4,7 +4,7 @@ import stainless.lang.{ghost => ghostExpr, Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
-import Utils.*
+import BitVectors.*
 
 /**
   * Decoder: inverts Encoder.step using only the output vectors (bluebook section 2.1).

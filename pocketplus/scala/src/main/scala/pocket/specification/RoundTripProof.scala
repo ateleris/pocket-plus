@@ -4,9 +4,9 @@ import stainless.lang.{ghost => ghostExpr, Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
-import Utils.*
+import BitVectors.*
 
-object EncodeDecodeRoundTripProof {
+object RoundTripProof {
   import EncDecUtils.{isAllZero, MAX_R}
   import DecoderState.decoderView
 
