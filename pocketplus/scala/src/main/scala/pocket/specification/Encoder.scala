@@ -143,6 +143,12 @@ object Encoder {
     * Computes the output vector for the given time step, along with the resulting build (B_t),
     * mask (M_t) and change (D_t) vectors, so the caller can advance to time step t+1 without
     * recomputing them.
+    * 
+    * (from paper https://doi.org/10.26077/cq4q-rk93)
+    * The output vector is composed of three parts:
+    * 1. H_t: the header, which contains the run-length encoded mask change position and value information
+    * 2. Q_t: the entire mask pre-processed and run-length encoded, if requested
+    * 3. U_t: either a copy of the input vector preceded by its bit-length or just the bit values of the unpredictable bits in the input binary vector
     *
     * @param params
     * @param it
