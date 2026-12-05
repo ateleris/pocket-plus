@@ -80,7 +80,11 @@ jobs:
         if: runner.os == 'Linux'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./install_solvers.sh
+        run: |
+          printf 'Solver runner: %s (%s)\n' "$(uname -sm)" "$(getconf GNU_LIBC_VERSION)"
+          # Z3 5.4.1's Linux x64 build targets glibc 2.39. The 5.4.2 and 5.5.0 builds
+          # require glibc 2.43, which the self-hosted runner lacks.
+          ./install_solvers.sh 5.4.1
       - name: Run Stainless verification gate
         if: runner.os == 'Linux'
         working-directory: pocketplus/python
