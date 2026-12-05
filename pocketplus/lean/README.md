@@ -62,3 +62,6 @@ checks that both the arena and its storage keep their addresses, and counts
 Lean small-object allocations and native allocator calls. It exercises four
 widths through 65,535 bits, including capacity and malformed-packet paths.
 The manual Lean workflow runs this probe as well as the differential tests.
+
+See [Lean borrowing and the native allocation probe](borrowing-and-allocations.md)
+for the compiler rules, the build and link steps, and what the probe measures.
