@@ -1,0 +1,10 @@
+name = "pocketplus"
+defaultTargets = ["PocketPlus"]
+testDriver = "pocketPlusTests"
+
+[[lean_lib]]
+name = "PocketPlus"
+
+[[lean_exe]]
+name = "pocketPlusTests"
+root = "PocketPlusTests"
