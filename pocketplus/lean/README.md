@@ -31,3 +31,34 @@ the tests here or use `lake -d pocketplus/lean test` from the repository root.
 The separate **Lean specification** workflow runs on manual dispatch with the
 latest stable Lean 4 release. The `lean-toolchain` file pins the release used for
 local development.
+
+## Imperative codec
+
+`PocketPlus.Imperative` processes each stream in one fixed-size `ByteArray`.
+Vectors and packets are packed MSB first. The encoder keeps seven packed
+change vectors and a running count of older zero changes, following the Scala
+imperative layout. The original Scala step entry points are stubs, so the
+executable behavior is checked against the functional specification and the C
+golden vectors.
+
+- Start with `newEncoderIO` or `newDecoderIO`. For a custom initial encoder mask,
+  stage all its bits and call `encoderReset`. Both reset operations reuse the
+  workspace.
+- Stage a vector with `encoderSetInputBit`, call `encode`, then read the
+  `result` bit length and the packet through `encoderGetPacketBit`.
+- Stage received bits with `decoderSetPacketBit`, then call `decode` with the
+  available bit length. Exact mode checks the entire packet. Prefix mode reports
+  the consumed bit count. A failed step preserves the committed stream state.
+
+Thread the returned workspace into the next write and keep a single reference
+to it. Lean updates exclusive byte arrays in place. An alias can trigger
+copy-on-write, and `LEAN_ABORT_ON_NONLINEAR=1` makes such a copy fail at runtime.
+The IO constructors keep fresh workspaces out of Lean's cache of closed pure
+expressions.
+
+On Linux, run `./native/check-imperative-allocations.sh` from this directory to
+check the compiled reset and step functions. The probe excludes initialization,
+checks that both the arena and its storage keep their addresses, and counts
+Lean small-object allocations and native allocator calls. It exercises four
+widths through 65,535 bits, including capacity and malformed-packet paths.
+The manual Lean workflow runs this probe as well as the differential tests.

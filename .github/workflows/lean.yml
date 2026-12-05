@@ -31,7 +31,12 @@ jobs:
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
 
       - name: Build and test
+        env:
+          LEAN_ABORT_ON_NONLINEAR: "1"
         run: |
           lean --version
           lake build
           lake test
+
+      - name: Check imperative allocations
+        run: ./native/check-imperative-allocations.sh
