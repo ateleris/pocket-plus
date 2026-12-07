@@ -112,23 +112,24 @@ case class BitArray(private val data: Array[UInt], private var isize: Int) {
     ghostExpr(assert(toList == oldList.updated(ii, v)))
   }.ensuring(_ => valid && old(this).toList.updated(ii, v) == toList)
 
-  /** Zeroes the words from index k on. GenC compiles the tail call to a jump, so there is no recursion in the
-    * generated C. */
+  /** Zeroes the words from index k on, the k words before it being zero already, so that all the words are zero.
+    * GenC compiles the tail call to a jump, so there is no recursion in the generated C. */
   private def clearFrom(k: Int): Unit = {
     require(0 <= k && k <= data.length)
+    require(BitArray.allZeroes(data, k))
     decreases(data.length - k)
     if (k < data.length) {
+      ghostExpr(BitArray.lemmaAllZeroesUpdated(data, k))
       data(k) = 0.toUInt
       clearFrom(k + 1)
     }
-  }.ensuring(_ => data == BitArray.zeroedFrom(old(this).data, k) && isize == old(this).isize && _size == old(this)._size)
+  }.ensuring(_ => BitArray.allZeroes(data, data.length) && data.length == old(this).data.length && isize == old(this).isize)
 
   /** Sets every bit to zero, a word at a time. The bits of the last word past the size are zeroed as well. */
   def clear(): Unit = {
     require(valid)
-    @ghost val data0 = snapshot(data)
     clearFrom(0)
-    ghostExpr(BitArray.lemmaBitsFromZeroed(data0, 0, _size))
+    ghostExpr(BitArray.lemmaBitsFromAllZeroes(data, 0, _size))
   }.ensuring(_ => valid && size == old(this).size && _size == old(this)._size && toList == List.fill(_size)(false))
 }
 
@@ -169,35 +170,53 @@ object BitArray {
     }
   }.ensuring(_ => bitsFrom(array, from, _size)(i - from) == bitAt(array, i))
 
-  /** The array with the words from index k on set to zero: the functional model of `clearFrom`, whose postcondition
-    * it states. The base case returns a copy because a recursive function may not return its array parameter itself. */
-  @ghost @pure def zeroedFrom(array: Array[UInt], k: Int): Array[UInt] = {
+  /** The first k words of the array are zero: the invariant of `clearFrom`, stated word by word rather than by
+    * comparing arrays. */
+  @ghost @pure def allZeroes(array: Array[UInt], k: Int): Boolean = {
     require(0 <= k && k <= array.length)
-    decreases(array.length - k)
-    if (k == array.length) freshCopy(array) else zeroedFrom(array.updated(k, 0.toUInt), k + 1)
-  }.ensuring(res => res.length == array.length)
+    decreases(k)
+    k == 0 || (array(k - 1) == 0.toUInt && allZeroes(array, k - 1))
+  }
 
-  /** In the array zeroed from index k on, a word is zero from k on and unchanged before. */
+  /** Setting word j to zero does not change whether the k words before it are zero. */
   @ghost @opaque @inlineOnce
-  def lemmaZeroedFromApply(array: Array[UInt], k: Int, j: Int): Unit = {
-    require(0 <= k && k <= array.length && 0 <= j && j < array.length)
-    decreases(array.length - k)
-    if (k < array.length) {
-      lemmaZeroedFromApply(array.updated(k, 0.toUInt), k + 1, j)
+  def lemmaAllZeroesUpdatedAfter(array: Array[UInt], k: Int, j: Int): Unit = {
+    require(0 <= k && k <= j && j < array.length)
+    decreases(k)
+    if (k > 0) {
+      lemmaAllZeroesUpdatedAfter(array, k - 1, j)
     }
-  }.ensuring(_ => zeroedFrom(array, k)(j) == (if (j >= k) 0.toUInt else array(j)))
+  }.ensuring(_ => allZeroes(array.updated(j, 0.toUInt), k) == allZeroes(array, k))
 
-  /** The bits of an array zeroed from its first word are all false. */
+  /** Zeroing word k after k zero words gives k + 1 zero words. */
   @ghost @opaque @inlineOnce
-  def lemmaBitsFromZeroed(array: Array[UInt], from: BigInt, _size: BigInt): Unit = {
+  def lemmaAllZeroesUpdated(array: Array[UInt], k: Int): Unit = {
+    require(0 <= k && k < array.length && allZeroes(array, k))
+    lemmaAllZeroesUpdatedAfter(array, k, k)
+  }.ensuring(_ => allZeroes(array.updated(k, 0.toUInt), k + 1))
+
+  /** Each of the first k words, when they are all zero, is zero. */
+  @ghost @opaque @inlineOnce
+  def lemmaAllZeroesApply(array: Array[UInt], k: Int, j: Int): Unit = {
+    require(0 <= j && j < k && k <= array.length && allZeroes(array, k))
+    decreases(k)
+    if (j < k - 1) {
+      lemmaAllZeroesApply(array, k - 1, j)
+    }
+  }.ensuring(_ => array(j) == 0.toUInt)
+
+  /** The bits of an array whose words are all zero are all false. */
+  @ghost @opaque @inlineOnce
+  def lemmaBitsFromAllZeroes(array: Array[UInt], from: BigInt, _size: BigInt): Unit = {
     require(0 <= from && from <= _size && _size <= WordBits * BigInt(array.length))
+    require(allZeroes(array, array.length))
     decreases(_size - from)
     if (from < _size) {
       lemmaBitIndexInBounds(from, array.length)
-      lemmaZeroedFromApply(array, 0, (from / WordBits).toInt)
-      lemmaBitsFromZeroed(array, from + 1, _size)
+      lemmaAllZeroesApply(array, array.length, (from / WordBits).toInt)
+      lemmaBitsFromAllZeroes(array, from + 1, _size)
     }
-  }.ensuring(_ => bitsFrom(zeroedFrom(array, 0), from, _size) == List.fill(_size - from)(false))
+  }.ensuring(_ => bitsFrom(array, from, _size) == List.fill(_size - from)(false))
 
   /** Setting (v) or clearing (!v) bit b of a word, counting from the MSB, changes bit b only. */
   @ghost @opaque @inlineOnce
