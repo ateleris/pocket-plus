@@ -35,7 +35,7 @@ impl CompressScratch {
 pub enum CompressError {
     /// R is outside the CCSDS 124.0-B-1 range 0..=7.
     RobustnessOutOfRange(isize),
-    /// For t <= R a packet must be uncompressed, and send its mask when R > 0 (CCSDS 124.0-B-1 3.3.2).
+    /// For t <= R a packet must be uncompressed and send its mask (CCSDS 124.0-B-1 3.3.2).
     InitPhaseFlags { t: isize, robustness: isize },
     /// Bits after the F-bit field are set.
     PaddingNotZero,
@@ -195,7 +195,7 @@ impl CompressorContext {
             return Err(CompressError::RobustnessOutOfRange(robustness));
         }
         let t = self.t + 1;
-        if t <= robustness && (!uncompressed || (robustness > 0 && !send_mask)) {
+        if t <= robustness && !(uncompressed && send_mask) {
             return Err(CompressError::InitPhaseFlags { t, robustness });
         }
         if !self.padding_ok(i_t) {
@@ -549,8 +549,14 @@ mod tests {
     }
 
     #[test]
-    fn accepts_an_init_packet_without_f_when_r_is_zero() {
-        assert!(encode(&mut CompressorContext::init(64), &ZERO, 0, false, true).is_ok());
+    fn rejects_an_init_packet_without_f_when_r_is_zero() {
+        assert_eq!(
+            encode(&mut CompressorContext::init(64), &ZERO, 0, false, true),
+            Err(CompressError::InitPhaseFlags {
+                t: 0,
+                robustness: 0
+            })
+        );
     }
 
     #[test]
