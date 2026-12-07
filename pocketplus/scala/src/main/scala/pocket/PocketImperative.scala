@@ -281,6 +281,7 @@ object PocketImperative {
     def lemmaPendingZero(x: BitArray, n: Int, run: Int): Unit = {
       require(x.valid && 1 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
       require(!x(n - 1))
+      requireWitness(lemmaPendingZero(Witnesses.bits(8), 1, 0))
       lemmaPrefixReverseCons(x, n - 1)
       datastructure.Utils.additionIntPreservedByToBigInt(run, 1)
       lemmaZerosThenZero(BigInt(run), prefix(x, n - 1).reverse)
@@ -293,6 +294,7 @@ object PocketImperative {
     def lemmaPendingOne(x: BitArray, n: Int, run: Int): Unit = {
       require(x.valid && 1 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
       require(x(n - 1))
+      requireWitness(lemmaPendingOne(Witnesses.firstBitSet(8), 1, 0))
       lemmaScanBounds(n, run, x.size)
       lemmaPrefixReverseCons(x, n - 1)
       datastructure.Utils.additionIntPreservedByToBigInt(run, 1)
@@ -452,8 +454,16 @@ object PocketImperative {
     /** A zeroed bit array of `n` bits, in as few words as hold them. */
     def bits(n: Int): BitArray = {
       require(1 <= n && n <= 512)
-      BitArray(Array.fill((n + BitArray.BitMask) >>> BitArray.WordShift)(0.toUInt), n)
+      BitArray(LArray[UInt]((n + BitArray.BitMask) >>> BitArray.WordShift, 0.toUInt), n)
     }.ensuring(res => res.valid && res.size == n)
+
+    /** A bit array of `n` bits whose first bit only is set. */
+    def firstBitSet(n: Int): BitArray = {
+      require(1 <= n && n <= 512)
+      val res = bits(n)
+      res(0) = true
+      res
+    }.ensuring(res => res.valid && res.size == n && res(0))
 
     def encoderState(): EncoderState =
       EncoderState(8, 0, bits(8), bits(8), bits(8), bits(Layout.HistoryVectors * BitArray.WordBits), Layout.AllSlotsZero, 0, 0, 0.toUShort, bits(8), bits(8))

@@ -27,14 +27,17 @@
 /* ---------------------- function declarations ----- */
 
 static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i);
+static STAINLESS_FUNC_PURE uint32_t apply_uint32(array_uint32* thiss, int32_t i);
 static void clear(BitArray* thiss);
 static void clearFrom(BitArray* thiss, int32_t k);
 static void copyBits(BitArray* src, BitArray* dst);
 static void copyBitsFrom(BitArray* src, BitArray* dst, int32_t i);
 static STAINLESS_FUNC_PURE int32_t countWidth(int32_t a);
+static STAINLESS_FUNC_PURE int32_t isize_uint32(array_uint32* thiss);
 static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n);
 static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss);
 static void update(BitArray* thiss, int32_t i, bool v);
+static void update_uint32(array_uint32* thiss, int32_t i, uint32_t v);
 static void writeBit(BitArray* out, int32_t pos, bool b);
 static void writeBits(BitArray* out, int32_t pos, int32_t value, int32_t n);
 static void writeBitsFrom(BitArray* out, int32_t pos, int32_t rem, int32_t k, int32_t half);
@@ -57,8 +60,12 @@ static const int32_t ErrCapacity = -1;
 /* ----------------------- function definitions ----- */
 
 static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i) {
-    uint32_t word = thiss->data.data[(int32_t)(((uint32_t)i) >> WordShift)];
+    uint32_t word = apply_uint32(&thiss->data, (int32_t)(((uint32_t)i) >> WordShift));
     return (word & Msb >> ((uint32_t)(i & BitMask))) != 0U;
+}
+
+static STAINLESS_FUNC_PURE uint32_t apply_uint32(array_uint32* thiss, int32_t i) {
+    return thiss->data[i];
 }
 
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f) {
@@ -74,8 +81,8 @@ static void clearFrom(BitArray* thiss, int32_t k) {
     BitArray* thiss_0 = thiss;
     int32_t k_0 = k;
     label_0: ;
-        if (k_0 < thiss_0->data.length) {
-            thiss_0->data.data[k_0] = 0U;
+        if (k_0 < isize_uint32(&thiss_0->data)) {
+            update_uint32(&thiss_0->data, k_0, 0U);
             BitArray* thiss_0_0 = thiss_0;
             int32_t k_0_0 = k_0 + 1;
             thiss_0 = thiss_0_0;
@@ -143,6 +150,10 @@ void encoderInit(EncoderState* st, BitArray* initialMask) {
     st->newMaskHistory = 0;
 }
 
+static STAINLESS_FUNC_PURE int32_t isize_uint32(array_uint32* thiss) {
+    return thiss->length;
+}
+
 static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n) {
     if (n <= 63) {
         return 5;
@@ -181,14 +192,18 @@ static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss) {
 static void update(BitArray* thiss, int32_t i, bool v) {
     int32_t wordIndex = (int32_t)(((uint32_t)i) >> WordShift);
     uint32_t mask = Msb >> ((uint32_t)(i & BitMask));
-    uint32_t word = thiss->data.data[wordIndex];
+    uint32_t word = apply_uint32(&thiss->data, wordIndex);
     uint32_t newWord;
     if (v) {
         newWord = word | mask;
     } else {
         newWord = word & ~mask;
     }
-    thiss->data.data[wordIndex] = newWord;
+    update_uint32(&thiss->data, wordIndex, newWord);
+}
+
+static void update_uint32(array_uint32* thiss, int32_t i, uint32_t v) {
+    thiss->data[i] = v;
 }
 
 STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f) {
@@ -205,10 +220,10 @@ static void writeBits(BitArray* out, int32_t pos, int32_t value, int32_t n) {
 }
 
 static void writeBitsFrom(BitArray* out, int32_t pos, int32_t rem, int32_t k, int32_t half) {
-    int32_t pos_0 = pos;
-    int32_t k_1 = k;
-    int32_t rem_0 = rem;
     BitArray* out_0 = out;
+    int32_t pos_0 = pos;
+    int32_t rem_0 = rem;
+    int32_t k_1 = k;
     int32_t half_0 = half;
     label_2: ;
         bool bit = rem_0 >= half_0;
@@ -267,10 +282,10 @@ static int32_t writeCount(BitArray* out, int32_t pos, int32_t a) {
 
 static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray* out, int32_t pos) {
     BitArray* x_0 = x;
-    int32_t pos_1 = pos;
-    BitArray* out_1 = out;
     int32_t n_0 = n;
     int32_t run_0 = run;
+    BitArray* out_1 = out;
+    int32_t pos_1 = pos;
     label_3: ;
         if (n_0 == 0) {
             if (size(out_1) - pos_1 < 2) {
