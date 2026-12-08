@@ -377,7 +377,7 @@ object PocketImperative {
   }
 
   @ghost
-  def encoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, build: BitArray, changeHistory: BitArray, changeHistoryZero: UByte, historyHead: Int, zeroRunBeyond: Int, newMaskHistory: UShort, xt: BitArray, yt: BitArray): Boolean = {
+  def encoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, build: BitArray, changeHistory: BitArray, changeHistoryZero: UByte, historyHead: Int, zeroRunBeyond: Int, newMaskHistory: UShort, xt: BitArray, nextMask: BitArray): Boolean = {
     1 <= f && f <= Layout.MaxF &&
     0 <= t && t <= Layout.TSaturation &&
     lastInput.valid && lastInput.size == f &&
@@ -388,7 +388,7 @@ object PocketImperative {
     0 <= historyHead && historyHead < Layout.HistoryVectors &&
     0 <= zeroRunBeyond && zeroRunBeyond <= 8 &&
     xt.valid && xt.size == f &&
-    yt.valid && yt.size == f
+    nextMask.valid && nextMask.size == f
   }
 
   /** Encoder state of one stream, laid out as in green book table 5-1; sized by the caller for a fixed f.
@@ -405,17 +405,17 @@ object PocketImperative {
       var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at 8
       var newMaskHistory: UShort,        // p_{t-1} .. p_{t-16}, newest in bit 0; the definitions read at most the 15 newest
       xt: BitArray,                      // scratch: X_t
-      yt: BitArray                       // scratch: y_t and bit extractions
+      nextMask: BitArray                 // scratch: M_t, copied into mask once o_t is written
   ) {
-    StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, yt))
+    StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, nextMask))
 
     @ghost
     @inlineOnce
-    def lemmaInvariant(): Unit = {}.ensuring(_ => encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, yt))
+    def lemmaInvariant(): Unit = {}.ensuring(_ => encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, nextMask))
   }
 
   @ghost
-  def decoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, unknownMasks: Int, unknownInputs: Int, xt: BitArray, sentMask: BitArray): Boolean = {
+  def decoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, unknownMasks: Int, unknownInputs: Int, xt: BitArray, nextMask: BitArray): Boolean = {
     1 <= f && f <= Layout.MaxF &&
     0 <= t && t <= Layout.TSaturation &&
     lastInput.valid && lastInput.size == f &&
@@ -423,7 +423,7 @@ object PocketImperative {
     0 <= unknownMasks && unknownMasks <= Layout.LossSaturation &&
     0 <= unknownInputs && unknownInputs <= Layout.LossSaturation &&
     xt.valid && xt.size == f &&
-    sentMask.valid && sentMask.size == f
+    nextMask.valid && nextMask.size == f
   }
 
   /** Decoder state of one stream (green book 3.3.2). F is fixed at creation, see docs/questions.md. */
@@ -435,13 +435,13 @@ object PocketImperative {
       var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
       var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
       xt: BitArray,                      // scratch: X_t
-      sentMask: BitArray                 // scratch: mask from q_t, kept apart until the checks pass (green book 3.3.3.2)
+      nextMask: BitArray                 // scratch: M_t, from q_t or recovered from h_t, kept apart until the checks pass (green book 3.3.3.2)
   ) {
-    StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+    StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
 
     @ghost
     @inlineOnce
-    def lemmaInvariant(): Unit = {}.ensuring(_ => decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+    def lemmaInvariant(): Unit = {}.ensuring(_ => decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
   }
 
   /** Concrete values for the witnesses, for vectors of 8 bits. Stainless checks that they satisfy the invariants of

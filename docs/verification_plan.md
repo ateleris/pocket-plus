@@ -186,9 +186,9 @@ case class EncoderState(
     var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at 8
     var newMaskHistory: UShort,        // p_{t-1} .. p_{t-16}, newest in bit 0; the definitions read at most the 15 newest
     xt: BitArray,                      // scratch: X_t
-    yt: BitArray                       // scratch: y_t and bit extractions
+    nextMask: BitArray                 // scratch: M_t, copied into mask once o_t is written
 ) {
-  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, yt))
+  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, nextMask))
   ...
 }
 ```
@@ -206,7 +206,7 @@ changeHistoryZero <= Layout.AllSlotsZero &&
 0 <= historyHead && historyHead < Layout.HistoryVectors &&
 0 <= zeroRunBeyond && zeroRunBeyond <= 8 &&
 xt.valid && xt.size == f &&
-yt.valid && yt.size == f
+nextMask.valid && nextMask.size == f
 ```
 
 `Layout.bitsPerSlot(f)` is `8 * bytesPerVector(f)`: a slot of the change history is a vector padded to whole bytes, so that every slot starts on a byte boundary.
@@ -220,9 +220,9 @@ case class DecoderState(
     var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
     var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
     xt: BitArray,                      // scratch: X_t
-    sentMask: BitArray                 // scratch: mask from q_t, kept apart until the checks pass (green book 3.3.3.2)
+    nextMask: BitArray                 // scratch: M_t, from q_t or recovered from h_t, kept apart until the checks pass (green book 3.3.3.2)
 ) {
-  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
   ...
 }
 ```
@@ -237,7 +237,7 @@ mask.valid && mask.size == f &&
 0 <= unknownMasks && unknownMasks <= Layout.LossSaturation &&
 0 <= unknownInputs && unknownInputs <= Layout.LossSaturation &&
 xt.valid && xt.size == f &&
-sentMask.valid && sentMask.size == f
+nextMask.valid && nextMask.size == f
 ```
 
 #### Correspondence with the functional states
@@ -255,7 +255,7 @@ Encoder, `EncoderState` against `EncoderState`:
 | `ct: BigInt`, C_t | derived from `changeHistoryZero` and `zeroRunBeyond` | `ct == dts.drop(R_t).takeWhile(isAllZero).size`, computed as the zero flags of the stored slots past the first R_t, plus `zeroRunBeyond` when all of those are zero, capped at `min(t, 15) - R_t` |
 | `itMinusOne`, `btMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask`, `build: BitArray` | `toList(lastInput) == itMinusOne`, and likewise for the other two |
 | `dts: List[List[Boolean]]`, the last `min(t, 15)` change vectors, newest first | `changeHistory` (one `BitArray` of 7 slots, ring buffer, newest at `historyHead`), `changeHistoryZero` (7 flags, bit `slot` of a `UByte`), `zeroRunBeyond` (saturating at 8) | slot `(historyHead - k) mod 7`, the F bits from bit `slot * bitsPerSlot(f)`, holds `dts(k)` for `k < min(7, dts.size)`; bit `slot` of `changeHistoryZero` is set exactly when `isAllZero(dts(k))`; `zeroRunBeyond == min(8, dts.drop(7).takeWhile(isAllZero).size)`; the contents of `dts(7..)` are otherwise forgotten |
-| none | `xt`, `yt: BitArray` | scratch, unconstrained |
+| none | `xt`, `nextMask: BitArray` | scratch, unconstrained |
 
 R_t and the flags p_t, f_t, r_t are inputs of the step on both sides and appear in neither state. The history above serves any R_t in 0..7: X_t reads at most the 7 stored vectors, and C_t only needs their zero flags and `zeroRunBeyond`.
 
@@ -267,7 +267,7 @@ Decoder, `DecoderState` against `DecoderState`:
 | `f: BigInt` | `f: Int` | equal |
 | `itMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask: BitArray` | `toList(lastInput) == itMinusOne`, `toList(mask) == mtMinusOne` |
 | none | `unknownMasks`, `unknownInputs: Int` | loss counters of green book 3.3.2, for the tested-only robustness and recovery features; both zero whenever `inSync` holds |
-| none | `xt`, `sentMask: BitArray` | scratch, unconstrained |
+| none | `xt`, `nextMask: BitArray` | scratch, unconstrained |
 
 ### Entry points
 

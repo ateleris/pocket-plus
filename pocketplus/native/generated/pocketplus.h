@@ -49,7 +49,7 @@ typedef struct {
   int32_t unknownMasks;
   int32_t unknownInputs;
   BitArray xt;
-  BitArray sentMask;
+  BitArray nextMask;
 } DecoderState;
 
 typedef struct {
@@ -64,7 +64,7 @@ typedef struct {
   int32_t zeroRunBeyond;
   uint16_t newMaskHistory;
   BitArray xt;
-  BitArray yt;
+  BitArray nextMask;
 } EncoderState;
 
 
