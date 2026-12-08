@@ -96,7 +96,7 @@ PP_API void pp_compressor_free(PPCompressor* c) {
     free(s->build.data.data);
     free(s->changeHistory.data.data);
     free(s->xt.data.data);
-    free(s->yt.data.data);
+    free(s->nextMask.data.data);
     free(c->in.data.data);
     free(c->out.data.data);
     free(c);
@@ -115,13 +115,13 @@ PP_API PPCompressor* pp_compressor_create(int32_t f, const uint8_t* initial_mask
        on a word. */
     s->changeHistory     = alloc_bits(HISTORY_VECTORS * 32 * wordsPerVector(f));
     s->xt                = alloc_bits(f);
-    s->yt                = alloc_bits(f);
+    s->nextMask          = alloc_bits(f);
     /* I_t, then M_0 for encoderInit, which copies it into the state */
     c->in                = alloc_bits(f);
     /* o_t: no vector is longer than the worst case */
     c->out               = alloc_bits(maxOutputBits(f));
     if (!s->lastInput.data.data || !s->mask.data.data || !s->build.data.data ||
-        !s->changeHistory.data.data || !s->xt.data.data || !s->yt.data.data ||
+        !s->changeHistory.data.data || !s->xt.data.data || !s->nextMask.data.data ||
         !c->in.data.data || !c->out.data.data) {
         pp_compressor_free(c);
         return NULL;
@@ -157,7 +157,7 @@ PP_API void pp_decompressor_free(PPDecompressor* d) {
     free(s->lastInput.data.data);
     free(s->mask.data.data);
     free(s->xt.data.data);
-    free(s->sentMask.data.data);
+    free(s->nextMask.data.data);
     free(d->packet.data.data);
     free(d->out.data.data);
     free(d);
@@ -172,12 +172,12 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     s->lastInput = alloc_bits(f);
     s->mask      = alloc_bits(f);
     s->xt        = alloc_bits(f);
-    s->sentMask  = alloc_bits(f);
+    s->nextMask  = alloc_bits(f);
     /* Sized for the longest vector the encoder makes; pp_decompress grows it for a longer packet. */
     d->packet    = alloc_bits(maxOutputBits(f));
     d->out       = alloc_bits(f);
     if (!s->lastInput.data.data || !s->mask.data.data || !s->xt.data.data ||
-        !s->sentMask.data.data || !d->packet.data.data || !d->out.data.data) {
+        !s->nextMask.data.data || !d->packet.data.data || !d->out.data.data) {
         pp_decompressor_free(d);
         return NULL;
     }

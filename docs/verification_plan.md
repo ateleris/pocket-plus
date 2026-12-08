@@ -167,7 +167,7 @@ object Decoder {
 
 ## Imperative Implementation
 
-The imperative core is `PocketImperative.scala`, next to the specification, in the GenC-compatible imperative subset of Stainless. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned bytes (`UByte` from `stainless.math.Unsigned`, `uint8_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). The file currently sets the state layout and the entry points of the C API, with the init functions implemented and the step bodies stubbed until the refinement is carried out. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The imperative code is tested as generated C: through the C API on the test vectors, and cross-validated against the specification, which keeps its JVM tests.
+The imperative core is `PocketImperative.scala`, next to the specification, in the GenC-compatible imperative subset of Stainless. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned bytes (`UByte` from `stainless.math.Unsigned`, `uint8_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). The file sets the state layout and the entry points of the C API, and implements them. The refinement is carried out for the writers of the basic encoding functions; the steps and the functions they are made of are written and tested, but not proven yet. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The imperative code is tested as generated C: through the C API on the test vectors, and cross-validated against the specification, which keeps its JVM tests.
 
 ### States
 
@@ -183,12 +183,12 @@ case class EncoderState(
     changeHistory: BitArray,           // D_{t-1} .. D_{t-7}: ring buffer of HistoryVectors slots of Layout.bitsPerSlot(f) bits, newest at historyHead
     var changeHistoryZero: UByte,      // bit k is set when the vector stored in slot k is all zero (Z_t of green book 5.3.1.2); bit 7 stays clear
     var historyHead: Int,
-    var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at 8
+    var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at Layout.ZeroRunSaturation
     var newMaskHistory: UShort,        // p_{t-1} .. p_{t-16}, newest in bit 0; the definitions read at most the 15 newest
-    xt: BitArray,                      // scratch: X_t
-    yt: BitArray                       // scratch: y_t and bit extractions
+    xt: BitArray,                      // scratch: < X_t >, bit i set when position i of the mask changed in the last R_t + 1 steps
+    nextMask: BitArray                 // scratch: M_t, copied into mask once o_t is written
 ) {
-  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, yt))
+  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, nextMask))
   ...
 }
 ```
@@ -204,9 +204,9 @@ build.valid && build.size == f &&
 changeHistory.valid && changeHistory.size == Layout.HistoryVectors * Layout.bitsPerSlot(f) &&
 changeHistoryZero <= Layout.AllSlotsZero &&
 0 <= historyHead && historyHead < Layout.HistoryVectors &&
-0 <= zeroRunBeyond && zeroRunBeyond <= 8 &&
+0 <= zeroRunBeyond && zeroRunBeyond <= Layout.ZeroRunSaturation &&
 xt.valid && xt.size == f &&
-yt.valid && yt.size == f
+nextMask.valid && nextMask.size == f
 ```
 
 `Layout.bitsPerSlot(f)` is `8 * bytesPerVector(f)`: a slot of the change history is a vector padded to whole bytes, so that every slot starts on a byte boundary.
@@ -219,10 +219,10 @@ case class DecoderState(
     mask: BitArray,                    // M_{t-1}
     var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
     var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
-    xt: BitArray,                      // scratch: X_t
-    sentMask: BitArray                 // scratch: mask from q_t, kept apart until the checks pass (green book 3.3.3.2)
+    xt: BitArray,                      // scratch: < X_t >, bit i set when position i of the mask changed
+    nextMask: BitArray                 // scratch: M_t, from q_t or recovered from h_t, kept apart until the checks pass (green book 3.3.3.2)
 ) {
-  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
   ...
 }
 ```
@@ -237,7 +237,7 @@ mask.valid && mask.size == f &&
 0 <= unknownMasks && unknownMasks <= Layout.LossSaturation &&
 0 <= unknownInputs && unknownInputs <= Layout.LossSaturation &&
 xt.valid && xt.size == f &&
-sentMask.valid && sentMask.size == f
+nextMask.valid && nextMask.size == f
 ```
 
 #### Correspondence with the functional states
@@ -255,7 +255,7 @@ Encoder, `EncoderState` against `EncoderState`:
 | `ct: BigInt`, C_t | derived from `changeHistoryZero` and `zeroRunBeyond` | `ct == dts.drop(R_t).takeWhile(isAllZero).size`, computed as the zero flags of the stored slots past the first R_t, plus `zeroRunBeyond` when all of those are zero, capped at `min(t, 15) - R_t` |
 | `itMinusOne`, `btMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask`, `build: BitArray` | `toList(lastInput) == itMinusOne`, and likewise for the other two |
 | `dts: List[List[Boolean]]`, the last `min(t, 15)` change vectors, newest first | `changeHistory` (one `BitArray` of 7 slots, ring buffer, newest at `historyHead`), `changeHistoryZero` (7 flags, bit `slot` of a `UByte`), `zeroRunBeyond` (saturating at 8) | slot `(historyHead - k) mod 7`, the F bits from bit `slot * bitsPerSlot(f)`, holds `dts(k)` for `k < min(7, dts.size)`; bit `slot` of `changeHistoryZero` is set exactly when `isAllZero(dts(k))`; `zeroRunBeyond == min(8, dts.drop(7).takeWhile(isAllZero).size)`; the contents of `dts(7..)` are otherwise forgotten |
-| none | `xt`, `yt: BitArray` | scratch, unconstrained |
+| none | `xt`, `nextMask: BitArray` | scratch, unconstrained: a step computes < X_t > and M_t there, and only changes the other fields once o_t is written |
 
 R_t and the flags p_t, f_t, r_t are inputs of the step on both sides and appear in neither state. The history above serves any R_t in 0..7: X_t reads at most the 7 stored vectors, and C_t only needs their zero flags and `zeroRunBeyond`.
 
@@ -267,7 +267,7 @@ Decoder, `DecoderState` against `DecoderState`:
 | `f: BigInt` | `f: Int` | equal |
 | `itMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask: BitArray` | `toList(lastInput) == itMinusOne`, `toList(mask) == mtMinusOne` |
 | none | `unknownMasks`, `unknownInputs: Int` | loss counters of green book 3.3.2, for the tested-only robustness and recovery features; both zero whenever `inSync` holds |
-| none | `xt`, `sentMask: BitArray` | scratch, unconstrained |
+| none | `xt`, `nextMask: BitArray` | scratch, unconstrained: a step computes < X_t > and M_t there, and only changes the other fields once the packet is accepted |
 
 ### Entry points
 
