@@ -111,9 +111,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   version 14; `build.sh` probes for it). The flag set is defined twice — `std`/`warn` in
   `native/build.sh` and `PPClangOptions` in `native/pocketplus.vcxproj` — and the two must be kept
   in sync. C99 rather than C11 because the GenC output relies on variable-length arrays, which C11
-  demotes to optional. Two warnings are waived for `native/generated/pocketplus.c` only (it is
-  machine-written): `-Wno-parentheses` and, until the step bodies of `PocketImperative.scala` are
-  written, `-Wno-unused-parameter`. Every platform builds with the gate on, and CI adds a second
+  demotes to optional. One warning is waived for `native/generated/pocketplus.c` only (it is
+  machine-written): `-Wno-parentheses`. Every platform builds with the gate on, and CI adds a second
   Linux pass with `CC=clang` — gcc and clang warn about disjoint things.
 - **32-bit builds.** The flight target is 32-bit; `build.sh` honours `CC`, so
   `CC="cc -m32" ./native/build.sh` produces an i386 library (the dev container ships
@@ -123,8 +122,9 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   i386 container. The codec itself is word-size agnostic — every value in the generated code and
   the shim is `int32_t`/`uint16_t`/`uint8_t`/`bool`, and the ctypes binding passes only opaque
   handles, byte buffers and `int32_t`/`bool` scalars, never a struct layout.
-- The verification gate is **red by design today**: the Scala carries no verification invariants yet,
-  so the array-bounds / overflow / termination VCs are unproven. It turns green as invariants are added.
+- The verification gate is **red for now**: the compression and decompression steps of
+  `PocketImperative.scala` and the functions they are made of (the ones marked as not proven yet in
+  that file) are written and tested, but carry no proof yet. It turns green again as they are proven.
 - To regenerate or verify outside VS, run the sbt commands that `build/Stainless.targets` and
   `python/pocketplus/verify.py` use, from `scala/`: `sbt genc` (writes `native/generated/`) and
   `sbt verify/clean verify/compile` (or `python -m pocketplus.verify`).

@@ -167,7 +167,7 @@ object Decoder {
 
 ## Imperative Implementation
 
-The imperative core is `PocketImperative.scala`, next to the specification, in the GenC-compatible imperative subset of Stainless. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned bytes (`UByte` from `stainless.math.Unsigned`, `uint8_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). The file currently sets the state layout and the entry points of the C API, with the init functions and the encoding step implemented, and the body of the decoding step stubbed. The refinement is carried out for the writers of the basic encoding functions; the encoding step and the functions it is made of are written and tested, but not proven yet. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The imperative code is tested as generated C: through the C API on the test vectors, and cross-validated against the specification, which keeps its JVM tests.
+The imperative core is `PocketImperative.scala`, next to the specification, in the GenC-compatible imperative subset of Stainless. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned bytes (`UByte` from `stainless.math.Unsigned`, `uint8_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). The file sets the state layout and the entry points of the C API, and implements them. The refinement is carried out for the writers of the basic encoding functions; the steps and the functions they are made of are written and tested, but not proven yet. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The imperative code is tested as generated C: through the C API on the test vectors, and cross-validated against the specification, which keeps its JVM tests.
 
 ### States
 
@@ -219,7 +219,7 @@ case class DecoderState(
     mask: BitArray,                    // M_{t-1}
     var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
     var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
-    xt: BitArray,                      // scratch: X_t
+    xt: BitArray,                      // scratch: < X_t >, bit i set when position i of the mask changed
     nextMask: BitArray                 // scratch: M_t, from q_t or recovered from h_t, kept apart until the checks pass (green book 3.3.3.2)
 ) {
   StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
@@ -267,7 +267,7 @@ Decoder, `DecoderState` against `DecoderState`:
 | `f: BigInt` | `f: Int` | equal |
 | `itMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask: BitArray` | `toList(lastInput) == itMinusOne`, `toList(mask) == mtMinusOne` |
 | none | `unknownMasks`, `unknownInputs: Int` | loss counters of green book 3.3.2, for the tested-only robustness and recovery features; both zero whenever `inSync` holds |
-| none | `xt`, `nextMask: BitArray` | scratch, unconstrained |
+| none | `xt`, `nextMask: BitArray` | scratch, unconstrained: a step computes < X_t > and M_t there, and only changes the other fields once the packet is accepted |
 
 ### Entry points
 

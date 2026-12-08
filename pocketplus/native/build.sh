@@ -78,9 +78,8 @@ fi
 
 # native/generated/ is machine-written and never hand-edited, so warnings we cannot fix at the
 # Scala source are waived for that file only; the hand-written shim is compiled fully strict.
-#   -Wparentheses:      GenC drops the parentheses the Scala already has around `a || (b && c)`
-#   -Wunused-parameter: temporary, the stub step bodies of PocketImperative.scala ignore their flags
-genc_waive="-Wno-parentheses -Wno-unused-parameter"
+#   -Wparentheses: GenC drops the parentheses the Scala already has around `a || (b && c)`
+genc_waive="-Wno-parentheses"
 
 mkdir -p "$here/build"
 obj="$here/build"

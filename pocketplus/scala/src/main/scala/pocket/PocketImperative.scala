@@ -13,14 +13,14 @@ import pocket.specification.*
 /**
   * Imperative implementation of the POCKET+ core (CCSDS 124.0-B-1), in the GenC-compatible
   * imperative subset of Stainless. This file sets the state layout and the entry points of the
-  * C API, and implements the compression side: the mask update (blue book 4), the basic encoding
-  * functions (5.2) and the encoding step (5.3). The decoding step is still a stub.
+  * C API, and implements them: the mask update (blue book 4), the basic encoding functions (5.2) and
+  * their inverses, the encoding step (5.3) and the decoding step (green book 3.3.3).
   *
   * The refinement to the specification ([[pocket.specification]]) is carried out for the writers of
   * the basic encoding functions only (`writeBit` to `writeRunLengthReversed`). The rest is written
-  * but not proven yet: the encoding step and the functions it is made of state the ranges of their
-  * arguments and no more, and nothing is proven about them, not even that these ranges hold where
-  * they are called.
+  * but not proven yet: the steps, the functions they are made of and the readers state the ranges of
+  * their arguments and no more, and nothing is proven about them, not even that these ranges hold
+  * where they are called.
   *
   * Conventions:
   *  - Bit vectors and bit streams are [[datastructure.arrays.BitArray]]s: bits packed MSB first into
@@ -125,6 +125,19 @@ object PocketImperative {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
     requireWitness(copyBits(Witnesses.bits(8), Witnesses.bits(8)))
     copyBitsFrom(src, dst, 0)
+  }.ensuring(_ => dst.valid && dst.size == old(dst).size)
+
+  /** Copies into `dst`, from its bit i on, the bits of `src` that start at bit `offset`: bit i of dst becomes bit
+    * offset + i of src. Not proven yet. */
+  @tailrec
+  def copyBitsAtFrom(src: BitArray, offset: Int, dst: BitArray, i: Int): Unit = {
+    StaticChecks.require(src.valid && dst.valid)
+    require(0 <= i && i <= dst.size && 0 <= offset && offset <= src.size - dst.size)
+    decreases(dst.size - i)
+    if (i < dst.size) {
+      dst(i) = src(offset + i)
+      copyBitsAtFrom(src, offset, dst, i + 1)
+    }
   }.ensuring(_ => dst.valid && dst.size == old(dst).size)
 
   /** ORs into `dst`, from its bit i on, the bits of `src` that start at bit `offset`: bit i of dst is set if bit
@@ -535,6 +548,115 @@ object PocketImperative {
     }.ensuring(res => out.valid && out.size == old(out).size && res <= out.size)
   }
 
+  /** The inverses of the basic encoding functions (blue book 5.2), read from a bit array. Each function reads a
+    * field at a position of a packet, of which the bits past its size were not received. None is proven yet: they
+    * are meant to refine the decoding functions of [[RunLengthEncDec]], which they name. */
+  object BasicDecodingMut {
+    /** The most zeros that the binary representation of A - 2 starts with in COUNT(A), for A >= 34: 10 for 26 bits
+      * (blue book 5.2.2). */
+    val MaxCountZeros: Int = 10
+
+    /** The n bits from position pos as an unsigned integer, most significant first, after the bits already read
+      * into acc (decodeNBits of the specification). */
+    @tailrec
+    def readBitsFrom(packet: BitArray, pos: Int, n: Int, acc: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= n && n <= 30 && 0 <= pos && pos <= packet.size - n && 0 <= acc && acc < (1 << (30 - n)))
+      decreases(n)
+      if (n == 0) acc
+      else readBitsFrom(packet, pos + 1, n - 1, (acc << 1) | (if (packet(pos)) 1 else 0))
+    }.ensuring(res => 0 <= res)
+
+    /** The n bits from position pos as an unsigned integer, most significant first: the inverse of BITn. */
+    def readBits(packet: BitArray, pos: Int, n: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= n && n <= 30 && 0 <= pos && pos <= packet.size - n)
+      readBitsFrom(packet, pos, n, 0)
+    }.ensuring(res => 0 <= res)
+
+    /** The number of zeros from position pos on, added to count: it stops at the first one, at the end of the packet,
+      * or when the count reaches max. */
+    @tailrec
+    def leadingZerosFrom(packet: BitArray, pos: Int, count: Int, max: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= pos && pos <= packet.size && 0 <= count && count <= max)
+      decreases(max - count)
+      if (count < max && pos < packet.size && !packet(pos)) leadingZerosFrom(packet, pos + 1, count + 1, max)
+      else count
+    }.ensuring(res => count <= res && res <= max)
+
+    /** The length in bits of the COUNT field (blue book 5.2.2) at position pos, or Errors.ErrMalformed if the bits
+      * from pos on do not start with a whole one: countDecodeSize of the specification, with the check that the
+      * field is not cut short by the end of the packet. The length tells the three cases of the field apart: 1 for
+      * '0', 8 for '110' and 5 bits, and more for '111' and the E bits of A - 2. */
+    def countFieldSize(packet: BitArray, pos: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= pos && pos <= packet.size)
+      val room = packet.size - pos
+      if (room < 1) Errors.ErrMalformed
+      else if (!packet(pos)) 1
+      else if (room < 3 || !packet(pos + 1)) Errors.ErrMalformed
+      else if (!packet(pos + 2)) {
+        if (room < 8) Errors.ErrMalformed else 8
+      } else {
+        // E = 2 * floor(log2(A - 2) + 1) - 6 is twice the bits of A - 2, less 6: written on E bits, A - 2 starts with
+        // z = E / 2 - 3 zeros, so E = 6 + 2 * z (note of blue book 5.2.2). More than MaxCountZeros zeros is no COUNT.
+        val zeros = leadingZerosFrom(packet, pos + 3, 0, MaxCountZeros + 1)
+        if (zeros > MaxCountZeros) Errors.ErrMalformed
+        else {
+          val size = 3 + 6 + 2 * zeros
+          if (room < size) Errors.ErrMalformed else size
+        }
+      }
+    }.ensuring(res => res == Errors.ErrMalformed || (1 <= res && res <= packet.size - pos && res <= 29))
+
+    /** The integer A of the COUNT field at position pos, given the length of the field, from countFieldSize
+      * (countDecode of the specification). It is at least 1, and it can be 65536 or 65537, which no vector length
+      * is: the callers compare it with the length they expect. */
+    def countFieldValue(packet: BitArray, pos: Int, size: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= pos && (size == 1 || (8 <= size && size <= 29)) && size <= packet.size - pos)
+      if (size == 1) 1
+      else readBits(packet, pos + 3, size - 3) + 2
+    }.ensuring(res => 1 <= res)
+
+    /** Reads at position pos what is left of the run-length encoding (blue book 5.2.3) of a reversed vector, of
+      * which the bits n - 1 down to 0 are still to come, and sets the ones of the vector in x, which is zero from
+      * bit n - 1 down. The counts run from the last bit of the vector to its first, since the encoder applies RLE
+      * to reversed vectors: after a count C, the one is at bit n - C. Returns the position after the terminator
+      * '10', or Errors.ErrMalformed if a COUNT is invalid or cut short, if the runs are longer than the vector, or
+      * if the terminator is missing: runLengthEncodingSize and runLengthDecode of the specification, in one pass. */
+    @tailrec
+    def readRunLengthFrom(packet: BitArray, pos: Int, x: BitArray, n: Int): Int = {
+      StaticChecks.require(packet.valid && x.valid)
+      require(0 <= pos && pos <= packet.size && 0 <= n && n <= x.size && x.size <= Layout.MaxF)
+      decreases(packet.size - pos)
+      if (packet.size - pos >= 2 && packet(pos) && !packet(pos + 1)) pos + 2
+      else {
+        val size = countFieldSize(packet, pos)
+        if (size < 0) Errors.ErrMalformed
+        else {
+          val count = countFieldValue(packet, pos, size)
+          if (count > n) Errors.ErrMalformed
+          else {
+            x(n - count) = true
+            readRunLengthFrom(packet, pos + size, x, n - count)
+          }
+        }
+      }
+    }.ensuring(res => x.valid && x.size == old(x).size && (res == Errors.ErrMalformed || (pos < res && res <= packet.size)))
+
+    /** Reads at position pos the run-length encoding of a vector of the size of x, reversed, and writes the vector
+      * into x: x becomes a when the field is RLE(< a >). Returns the position after the field, or
+      * Errors.ErrMalformed, in which case x holds no meaningful value. */
+    def readRunLengthReversed(packet: BitArray, pos: Int, x: BitArray): Int = {
+      StaticChecks.require(packet.valid && x.valid)
+      require(0 <= pos && pos <= packet.size && x.size <= Layout.MaxF)
+      x.clear()
+      readRunLengthFrom(packet, pos, x, x.size)
+    }.ensuring(res => x.valid && x.size == old(x).size && (res == Errors.ErrMalformed || (pos < res && res <= packet.size)))
+  }
+
   @ghost
   def encoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, build: BitArray, changeHistory: BitArray, changeHistoryZero: UByte, historyHead: Int, zeroRunBeyond: Int, newMaskHistory: UShort, xt: BitArray, nextMask: BitArray): Boolean = {
     1 <= f && f <= Layout.MaxF &&
@@ -594,7 +716,7 @@ object PocketImperative {
       mask: BitArray,                    // M_{t-1}
       var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
       var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
-      xt: BitArray,                      // scratch: X_t
+      xt: BitArray,                      // scratch: < X_t >, bit i set when position i of the mask changed
       nextMask: BitArray                 // scratch: M_t, from q_t or recovered from h_t, kept apart until the checks pass (green book 3.3.3.2)
   ) {
     StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, nextMask))
@@ -886,6 +1008,8 @@ object PocketImperative {
   }
 
   object DecoderMut {
+    import BasicDecodingMut.*
+
     /** Starts a stream: resets `st` to time step 0, synchronized (green book 3.3.2). The first packet of a
       * stream carries the full mask and the uncompressed input, so the initial vectors are irrelevant.
       *
@@ -902,11 +1026,155 @@ object PocketImperative {
       st.unknownInputs = 0
     }.ensuring(_ => st.t == 0)
 
+    // ------------------------------------------------------------------------------------------------------------
+    // The functions from here to the end of this object are not proven yet.
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** H(x), the number of ones of x (blue book 1.6.1), from bit i on, added to count. */
+    @tailrec
+    def weightFrom(x: BitArray, i: Int, count: Int): Int = {
+      StaticChecks.require(x.valid)
+      require(0 <= i && i <= x.size && 0 <= count && count <= i)
+      decreases(x.size - i)
+      if (i < x.size) weightFrom(x, i + 1, if (x(i)) count + 1 else count)
+      else count
+    }.ensuring(res => count <= res && res <= x.size)
+
+    /** H(a OR b), the number of positions where a or b is one, from bit i on, added to count. */
+    @tailrec
+    def unionWeightFrom(a: BitArray, b: BitArray, i: Int, count: Int): Int = {
+      StaticChecks.require(a.valid && b.valid)
+      require(a.size == b.size && 0 <= i && i <= a.size && 0 <= count && count <= i)
+      decreases(a.size - i)
+      if (i < a.size) unionWeightFrom(a, b, i + 1, if (a(i) || b(i)) count + 1 else count)
+      else count
+    }.ensuring(res => count <= res && res <= a.size)
+
+    /** M_t recovered from h_t (green book 3.3.3.1, mtFromHt of the specification) into the scratch st.nextMask, from
+      * bit i on: M_{t-1} where < X_t >, in st.xt, is zero. Where it is one, the mask changed: it is the inverse of
+      * M_{t-1} if `toggle` (V_t = 0, so that < X_t > = D_t); otherwise the inverse of the next bit of k_t = y_t if
+      * `hasK` (e_t = 1), and one if not (e_t = 0, so that y_t = 0). The bits of k_t come in the order of the
+      * positions, the next one at kPos in the packet: y_t = BE(< ~M_t >, X_t) extracts from reversed vectors. The
+      * caller has checked that the packet holds them: one for each one of st.xt from bit i on. */
+    @tailrec
+    def maskFromChangeFieldFrom(st: DecoderState, packet: BitArray, toggle: Boolean, hasK: Boolean, kPos: Int, i: Int): Unit = {
+      StaticChecks.require(packet.valid)
+      require(0 <= i && i <= st.f && 0 <= kPos && kPos <= packet.size)
+      decreases(st.f - i)
+      if (i < st.f) {
+        if (!st.xt(i)) {
+          st.nextMask(i) = st.mask(i)
+          maskFromChangeFieldFrom(st, packet, toggle, hasK, kPos, i + 1)
+        } else if (toggle) {
+          st.nextMask(i) = !st.mask(i)
+          maskFromChangeFieldFrom(st, packet, toggle, hasK, kPos, i + 1)
+        } else if (hasK) {
+          st.nextMask(i) = !packet(kPos)
+          maskFromChangeFieldFrom(st, packet, toggle, hasK, kPos + 1, i + 1)
+        } else {
+          st.nextMask(i) = true
+          maskFromChangeFieldFrom(st, packet, toggle, hasK, kPos, i + 1)
+        }
+      }
+    }
+
+    /** Turns m XOR (m << 1) back into m, in place, from bit n - 1 down to 0, where `next` is bit n of m, or zero
+      * when n is the size of m: bit n - 1 of m is that of m XOR (m << 1), XORed with bit n of m (green book 3.3.3.2,
+      * which counts the positions from the first bit there, unlike blue book 1.6.1; maskFromDiff of the
+      * specification). */
+    @tailrec
+    def undoShiftXorFrom(m: BitArray, n: Int, next: Boolean): Unit = {
+      StaticChecks.require(m.valid)
+      require(0 <= n && n <= m.size)
+      decreases(n)
+      if (n > 0) {
+        val bit = m(n - 1) != next
+        m(n - 1) = bit
+        undoShiftXorFrom(m, n - 1, bit)
+      }
+    }.ensuring(_ => m.valid && m.size == old(m).size)
+
+    /** Reads q_t (blue book 5.3.3.2, eq. 21) at position pos and leaves M_t in the scratch st.nextMask: the mask
+      * sent in q_t if f_t is one, and the one recovered from h_t otherwise, which is also when d_t is one and
+      * there is no q_t. Returns the position after q_t, or Errors.ErrMalformed.
+      *
+      * @param toggle whether V_t = 0 or X_t = 0, see maskFromChangeFieldFrom
+      * @param hasK whether e_t = 1, in which case k_t is at kPos, whole and before pos
+      */
+    def readMaskField(st: DecoderState, packet: BitArray, toggle: Boolean, hasK: Boolean, kPos: Int, dt: Boolean, pos: Int): Int = {
+      StaticChecks.require(packet.valid)
+      require(0 <= kPos && kPos <= pos && pos <= packet.size)
+      if (!dt && packet.size - pos < 1) Errors.ErrMalformed
+      else if (!dt && packet(pos)) {
+        val afterM = readRunLengthReversed(packet, pos + 1, st.nextMask)
+        if (afterM >= 0) undoShiftXorFrom(st.nextMask, st.f, false)
+        afterM
+      } else {
+        maskFromChangeFieldFrom(st, packet, toggle, hasK, kPos, 0)
+        if (dt) pos else pos + 1
+      }
+    }.ensuring(res => res == Errors.ErrMalformed || (pos <= res && res <= packet.size))
+
+    /** I_t into out, from bit n - 1 down to 0: the next bit of u_t, at pos in the packet, at the positions that the
+      * selector has, and the bit of I_{t-1} at the others (bitInsertionFunction of the specification). The selector
+      * is M_t, in st.nextMask, ORed with < X_t >, in st.xt, if `wide`. The bits of u_t come in decreasing order of
+      * position, as BE lists them. The caller has checked that the packet holds them: one for each one of the
+      * selector below bit n. */
+    @tailrec
+    def insertSelectedFrom(st: DecoderState, packet: BitArray, wide: Boolean, pos: Int, n: Int, out: BitArray): Unit = {
+      StaticChecks.require(packet.valid && out.valid)
+      require(out.size == st.f && 0 <= n && n <= st.f && 0 <= pos && pos <= packet.size)
+      decreases(n)
+      if (n > 0) {
+        if (st.nextMask(n - 1) || (wide && st.xt(n - 1))) {
+          out(n - 1) = packet(pos)
+          insertSelectedFrom(st, packet, wide, pos + 1, n - 1, out)
+        } else {
+          out(n - 1) = st.lastInput(n - 1)
+          insertSelectedFrom(st, packet, wide, pos, n - 1, out)
+        }
+      }
+    }.ensuring(_ => out.valid && out.size == old(out).size)
+
+    /** Reads u_t (blue book 5.3.3.3, eq. 22) at position pos and writes I_t into out, which is only written if
+      * u_t is well formed. With r_t, the first bit of u_t unless d_t is one, COUNT(F) must give the F of the state
+      * and I_t follows it. Otherwise u_t has one bit for each one of the selector, see insertSelectedFrom. Returns
+      * the position after u_t, or Errors.ErrMalformed. */
+    def readInputField(st: DecoderState, packet: BitArray, dt: Boolean, wide: Boolean, pos: Int, out: BitArray): Int = {
+      StaticChecks.require(packet.valid && out.valid)
+      require(out.size == st.f && 0 <= pos && pos <= packet.size)
+      if (!dt && packet.size - pos < 1) Errors.ErrMalformed
+      else {
+        val start = if (dt) pos else pos + 1
+        if (!dt && packet(pos)) {
+          val countSize = countFieldSize(packet, start)
+          if (countSize < 0 || countFieldValue(packet, start, countSize) != st.f || packet.size - start - countSize < st.f) Errors.ErrMalformed
+          else {
+            copyBitsAtFrom(packet, start + countSize, out, 0)
+            start + countSize + st.f
+          }
+        } else {
+          val weight = if (wide) unionWeightFrom(st.nextMask, st.xt, 0, 0) else weightFrom(st.nextMask, 0, 0)
+          if (packet.size - start < weight) Errors.ErrMalformed
+          else {
+            insertSelectedFrom(st, packet, wide, start, st.f, out)
+            start + weight
+          }
+        }
+      }
+    }.ensuring(res => out.valid && out.size == old(out).size && (res == Errors.ErrMalformed || (pos <= res && res <= packet.size)))
+
     /** One decompression step: consumes exactly one output vector from the front of `packet`, writes I_t
       * into `out` and returns the number of bits consumed, at most the size of `packet`. Returns
-      * [[Errors.ErrMalformed]] and leaves the state unchanged if the packet fails a validity check
-      * (green book 3.3.6). The caller decides what the remaining bits mean: padding on the packet path,
-      * the next vector on the file path.
+      * [[Errors.ErrMalformed]] if the packet fails a validity check (green book 3.3.6): a field is cut short by
+      * the end of the packet, a COUNT is invalid, the runs of a run-length encoding are longer than F, or the
+      * length that COUNT(F) gives is not the F of the state. The state is then unchanged, apart from its scratch
+      * vectors, and so is `out`. The caller decides what the remaining bits mean: padding on the packet path, the
+      * next vector on the file path.
+      *
+      * This is the forward decoding of a synchronized decoder (green book 3.3.3), as Decoder.step of the
+      * specification: the loss counters of the state are neither read nor written, and the checks of green book
+      * 3.3.6 that the specification does not make (f, g, i and j) are not made here either.
       *
       * @param st decoder state at time step t, updated in place to the state at t+1
       * @param packet received bits, starting with o_t at bit 0
@@ -917,7 +1185,43 @@ object PocketImperative {
       StaticChecks.require(packet.valid && out.valid)
       require(out.size == st.f)
       requireWitness(decodeStep(Witnesses.decoderState(), Witnesses.bits(128), Witnesses.bits(8)))
-      Errors.ErrMalformed
+
+      // h_t = RLE(X_t) || BIT4(V_t) || e_t || k_t || c_t || d_t (blue book 5.3.3.1, eq. 15)
+      val afterX = readRunLengthReversed(packet, 0, st.xt)
+      if (afterX < 0 || packet.size - afterX < 4) Errors.ErrMalformed
+      else {
+        val vt = readBits(packet, afterX, 4)
+        val afterV = afterX + 4
+        val changes = weightFrom(st.xt, 0, 0)
+        // e_t is there unless V_t = 0 or X_t = 0 (eq. 18)
+        val toggle = vt == 0 || changes == 0
+        if (!toggle && packet.size - afterV < 1) Errors.ErrMalformed
+        else {
+          val hasK = !toggle && packet(afterV)
+          val kPos = if (toggle) afterV else afterV + 1
+          // After e_t = 1 come k_t = y_t, one bit for each one of X_t, and c_t (eq. 19 and 20); d_t is always there.
+          if (packet.size - kPos < (if (hasK) changes + 2 else 1)) Errors.ErrMalformed
+          else {
+            val cPos = if (hasK) kPos + changes else kPos
+            val ct = hasK && packet(cPos)
+            val dPos = if (hasK) cPos + 1 else cPos
+            val dt = packet(dPos)
+
+            val afterH = dPos + 1
+            val sendMaskFlag = !dt && afterH < packet.size && packet(afterH)
+            val afterQ = readMaskField(st, packet, toggle, hasK, kPos, dt, afterH)
+            // The selector of u_t has the ones of < X_t > if c_t is one, and d_t or f_t (eq. 22)
+            val res = if (afterQ < 0) afterQ else readInputField(st, packet, dt, ct && (dt || sendMaskFlag), afterQ, out)
+
+            if (res >= 0) {
+              copyBits(out, st.lastInput)
+              copyBits(st.nextMask, st.mask)
+              st.t = if (st.t < Layout.TSaturation) st.t + 1 else Layout.TSaturation
+            }
+            res
+          }
+        }
+      }
     }.ensuring(res => packet.valid && res <= packet.size)
   }
 }

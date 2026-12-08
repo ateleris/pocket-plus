@@ -37,9 +37,8 @@ local development.
 `PocketPlus.Imperative` processes each stream in one fixed-size `ByteArray`.
 Vectors and packets are packed MSB first. The encoder keeps seven packed
 change vectors and a running count of older zero changes, following the Scala
-imperative layout. The original Scala step entry points are stubs, so the
-executable behavior is checked against the functional specification and the C
-golden vectors.
+imperative layout. The executable behavior is checked against the functional
+specification and the C golden vectors.
 
 - Start with `newEncoderIO` or `newDecoderIO`. For a custom initial encoder mask,
   stage all its bits and call `encoderReset`. Both reset operations reuse the
