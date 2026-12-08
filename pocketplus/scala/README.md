@@ -37,6 +37,18 @@ Round-trips randomized packet sequences (fixed seed, 50 runs of 120 steps) throu
 stays in sync with the encoder (`decoderView`). It also checks that malformed packets are rejected.
 
 ```bash
+sbt "runMain pocket.test.ImperativeCrossCheckTest"
+```
+
+Cross-checks the imperative codec (`PocketImperative.scala`), run on the JVM, against the specification
+on randomized packet sequences (fixed seed, a few minutes): `encodeStep` must write the bits of
+`Encoder.step` and leave a state that represents the state of the specification, and `decodeStep` must
+consume a packet exactly when `Decoder.step` accepts it, with the same result. It also checks that a
+step that fails (output buffer too small, malformed packet) leaves its state unchanged, and runs the
+imperative encoder on the differential test vectors. The imperative codec is otherwise tested as
+generated C, by the Python suite of `../python`.
+
+```bash
 sbt "runMain pocket.Main"
 ```
 
