@@ -16,6 +16,7 @@ val verifiedSources = Seq(
   "specification/Encoder.scala",
   "specification/Decoder.scala",
   "specification/RoundTripProof.scala",
+  "specification/RobustnessProof.scala",
   "PocketImperative.scala",
   "PocketExecSpecLemmas.scala",
   "ListLemmas.scala",
