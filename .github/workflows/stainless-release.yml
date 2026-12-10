@@ -1,0 +1,42 @@
+name: Verify Scala with latest Stainless release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install the latest standalone Stainless release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install_dir="$RUNNER_TEMP/stainless"
+          archive="$install_dir/stainless.zip"
+          mkdir -p "$install_dir"
+          gh release download --repo epfl-lara/stainless \
+            --pattern 'stainless-dotty-standalone-*-linux.zip' --output "$archive"
+          unzip -q "$archive" -d "$install_dir"
+          "$install_dir/stainless" --version
+          echo "$install_dir" >> "$GITHUB_PATH"
+
+      - name: Verify POCKET+ Scala sources
+        working-directory: pocketplus/scala
+        shell: bash
+        env:
+          LC_ALL: C.UTF-8
+          JAVA_OPTS: -Xss512m
+        run: bash verify.sh --parallel 1

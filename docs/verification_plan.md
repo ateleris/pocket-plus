@@ -95,10 +95,10 @@ The following are outside the verified core and are validated by the test campai
 
 ### Parameters
 
-The encoder state at step t is one immutable record, `CompressionState`. It groups two kinds of fields: the fixed configuration of the stream (F, M_0) and the derived state carried from one step to the next (t, I_(t-1), B_(t-1), M_(t-1), the change-vector history and the history of previous new-mask flags needed for c_t). The user-specified parameters of a step (R_t, p_t, f_t, r_t) are inputs of `Encoder.step`, not part of the record. Since R_t may change at every step, the state keeps the history needed by the largest robustness level: V_t = R_t + C_t is at most 15 (blue book 5.3.2.2, eq. 14), so the last min(t, 15) change vectors and new-mask flags are enough for any R_t in 0..7. Each step computes C_t and V_t from this history for the R_t it is given, and uses only the part of the history they require. The well-formedness of a state is `paramsInvariant`; it is the invariant of the `CompressionState` class (expressed with the `require`), so a state can only be built when it holds.
+The encoder state at step t is one immutable record, `EncoderState`. It groups two kinds of fields: the fixed configuration of the stream (F, M_0) and the derived state carried from one step to the next (t, I_(t-1), B_(t-1), M_(t-1), the change-vector history and the history of previous new-mask flags needed for c_t). The user-specified parameters of a step (R_t, p_t, f_t, r_t) are inputs of `Encoder.step`, not part of the record. Since R_t may change at every step, the state keeps the history needed by the largest robustness level: V_t = R_t + C_t is at most 15 (blue book 5.3.2.2, eq. 14), so the last min(t, 15) change vectors and new-mask flags are enough for any R_t in 0..7. Each step computes C_t and V_t from this history for the R_t it is given, and uses only the part of the history they require. The well-formedness of a state is `paramsInvariant`; it is the invariant of the `EncoderState` class (expressed with the `require`), so a state can only be built when it holds.
 
 ```scala
-case class CompressionState(
+case class EncoderState(
     t: BigInt,
     f: BigInt,
     m0: List[Boolean],
@@ -117,7 +117,7 @@ Body of `paramsInvariant`:
 
 ```scala
 (t >= 0)
-&& (1 <= f && f <= BasicEncodingFunctions.MAX_F)
+&& (1 <= f && f <= RunLengthEncDec.MAX_F)
 && (m0.size == f)
 && (pts.size == min(t, 15)) // pts is the history of the previous new-mask flags p_{t-1}, p_{t-2}, ..., newest first (the current p_t is an input of the step): V_t <= 15, so the last min(t,15) are enough for eq. 20 for any R_t.
 && (itMinusOne.size == f)
@@ -126,16 +126,16 @@ Body of `paramsInvariant`:
 && (dts.forall(dv => dv.size == f) && dts.size == min(t, 15)) // last min(t,15) D_t's, newest first: enough history to compute both X_t (first R_t of them) and C_t (5.3.2.2, eq. 14) for any R_t
 ```
 
-The decoder state, `DecompressionState`, carries no user-specified parameter: the blue book guarantees that M_0, R_t, p_t, f_t and r_t are all recoverable from the output vectors (section 3.1 and the note of 3.3.2). Given F, the decoder only needs the last reconstructed vector and a mask synchronised with the encoder's (2.1 a and b); F is fixed when the state is created (see `docs/questions.md`). `decoderView` projects an encoder state onto the fields the decoder can track, and `inSync` states that the decoder holds the encoder's view; the round-trip properties are stated with it.
+The decoder state, `DecoderState`, carries no user-specified parameter: the blue book guarantees that M_0, R_t, p_t, f_t and r_t are all recoverable from the output vectors (section 3.1 and the note of 3.3.2). Given F, the decoder only needs the last reconstructed vector and a mask synchronised with the encoder's (2.1 a and b); F is fixed when the state is created (see `docs/questions.md`). `decoderView` projects an encoder state onto the fields the decoder can track, and `inSync` states that the decoder holds the encoder's view; the round-trip properties are stated with it.
 
 ```scala
-case class DecompressionState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
-  require(t >= 0 && 1 <= f && f <= BasicEncodingFunctions.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
+case class DecoderState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
+  require(t >= 0 && 1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
 }
 
-def decoderView(params: CompressionState): DecompressionState
+def decoderView(params: EncoderState): DecoderState
 
-def inSync(params: CompressionState, st: DecompressionState): Boolean =
+def inSync(params: EncoderState, st: DecoderState): Boolean =
   params.t == st.t && params.f == st.f && (params.t == 0 || decoderView(params) == st)
 ```
 
@@ -144,13 +144,13 @@ def inSync(params: CompressionState, st: DecompressionState): Boolean =
 ```scala
 object Encoder {
   def step(
-      params: CompressionState,
+      params: EncoderState,
       it: List[Boolean],
       pt: Boolean,
       ft: Boolean,
       rt: Boolean,
       robustnessT: BigInt
-  ): (List[Boolean], CompressionState)
+  ): (List[Boolean], EncoderState)
 }
 ```
 
@@ -159,9 +159,9 @@ Besides `params.f == it.size`, `Encoder.step` requires `0 <= robustnessT && robu
 ```scala
 object Decoder {
   def step(
-      st: DecompressionState,
+      st: DecoderState,
       ot: List[Boolean]
-  ): (Option[List[Boolean]], DecompressionState)
+  ): (Option[List[Boolean]], DecoderState)
 }
 ```
 
@@ -171,7 +171,7 @@ The imperative core is `PocketImperative.scala`, next to the specification, in t
 
 ### States
 
-The encoder state follows green book table 5-1 (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation (see `docs/questions.md`). Both classes follow the structure of `CompressionState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
+The encoder state follows green book table 5-1 (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation (see `docs/questions.md`). Both classes follow the structure of `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
 
 ```scala
 case class EncoderState(
@@ -181,10 +181,10 @@ case class EncoderState(
     mask: BitArray,                    // M_{t-1}
     build: BitArray,                   // B_{t-1}
     changeHistory: BitArray,           // D_{t-1} .. D_{t-7}: ring buffer of HistoryVectors slots of Layout.bitsPerSlot(f) bits, newest at historyHead
-    changeHistoryZero: Array[Boolean], // per slot: the stored vector is all zero (Z_t of green book 5.3.1.2)
+    var changeHistoryZero: UByte,      // bit k is set when the vector stored in slot k is all zero (Z_t of green book 5.3.1.2); bit 7 stays clear
     var historyHead: Int,
     var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at 8
-    var newMaskHistory: Int,           // p_{t-1} .. p_{t-15} in the low 15 bits
+    var newMaskHistory: UShort,        // p_{t-1} .. p_{t-16}, newest in bit 0; the definitions read at most the 15 newest
     xt: BitArray,                      // scratch: X_t
     yt: BitArray                       // scratch: y_t and bit extractions
 ) {
@@ -202,10 +202,9 @@ lastInput.valid && lastInput.size == f &&
 mask.valid && mask.size == f &&
 build.valid && build.size == f &&
 changeHistory.valid && changeHistory.size == Layout.HistoryVectors * Layout.bitsPerSlot(f) &&
-changeHistoryZero.length == Layout.HistoryVectors &&
+changeHistoryZero <= Layout.AllSlotsZero &&
 0 <= historyHead && historyHead < Layout.HistoryVectors &&
 0 <= zeroRunBeyond && zeroRunBeyond <= 8 &&
-0 <= newMaskHistory && newMaskHistory < 32768 &&
 xt.valid && xt.size == f &&
 yt.valid && yt.size == f
 ```
@@ -245,22 +244,22 @@ sentMask.valid && sentMask.size == f
 
 The tables below give the simulation relation field by field. A bit vector `v` of F bits is a `BitArray` packed MSB first into `bytesPerVector(F)` bytes; `toList(v)` denotes its ghost list `v.toList`, the F booleans in order, a ghost projection computed from the bytes (`BitArray.bitsFrom`). The unused low bits of the last byte are not part of the list. The relation is not a function: a `t` past the saturation point and the contents of change vectors older than the seventh cannot be recovered from the imperative state.
 
-Encoder, `CompressionState` against `EncoderState`:
+Encoder, `EncoderState` against `EncoderState`:
 
 | Functional field | Imperative field | Relation |
 |---|---|---|
 | `t: BigInt`, exact | `t: Int`, saturating at 16 | `min(t, 16)` agree; the definitions only read `t == 0`, `t <= R_t` and `min(t, 15)` |
 | `f: BigInt` | `f: Int` | equal |
 | `m0: List[Boolean]` | none | only used at t = 0, where `toList(mask) == m0`; not needed afterwards |
-| `pts: List[Boolean]`, previous new-mask flags over the R_t + C_t window | `newMaskHistory: Int`, p_(t-1) .. p_(t-15) in 15 bits | `pts` is a prefix of the 15 bits read newest first |
+| `pts: List[Boolean]`, previous new-mask flags over the R_t + C_t window | `newMaskHistory: UShort`, p_(t-1) .. p_(t-16), newest in bit 0 | `pts` is a prefix of the 15 newest bits, read newest first |
 | `ct: BigInt`, C_t | derived from `changeHistoryZero` and `zeroRunBeyond` | `ct == dts.drop(R_t).takeWhile(isAllZero).size`, computed as the zero flags of the stored slots past the first R_t, plus `zeroRunBeyond` when all of those are zero, capped at `min(t, 15) - R_t` |
 | `itMinusOne`, `btMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask`, `build: BitArray` | `toList(lastInput) == itMinusOne`, and likewise for the other two |
-| `dts: List[List[Boolean]]`, the last `min(t, 15)` change vectors, newest first | `changeHistory` (one `BitArray` of 7 slots, ring buffer, newest at `historyHead`), `changeHistoryZero` (7 flags), `zeroRunBeyond` (saturating at 8) | slot `(historyHead - k) mod 7`, the F bits from bit `slot * bitsPerSlot(f)`, holds `dts(k)` for `k < min(7, dts.size)`; `changeHistoryZero(slot) == isAllZero(dts(k))`; `zeroRunBeyond == min(8, dts.drop(7).takeWhile(isAllZero).size)`; the contents of `dts(7..)` are otherwise forgotten |
+| `dts: List[List[Boolean]]`, the last `min(t, 15)` change vectors, newest first | `changeHistory` (one `BitArray` of 7 slots, ring buffer, newest at `historyHead`), `changeHistoryZero` (7 flags, bit `slot` of a `UByte`), `zeroRunBeyond` (saturating at 8) | slot `(historyHead - k) mod 7`, the F bits from bit `slot * bitsPerSlot(f)`, holds `dts(k)` for `k < min(7, dts.size)`; bit `slot` of `changeHistoryZero` is set exactly when `isAllZero(dts(k))`; `zeroRunBeyond == min(8, dts.drop(7).takeWhile(isAllZero).size)`; the contents of `dts(7..)` are otherwise forgotten |
 | none | `xt`, `yt: BitArray` | scratch, unconstrained |
 
 R_t and the flags p_t, f_t, r_t are inputs of the step on both sides and appear in neither state. The history above serves any R_t in 0..7: X_t reads at most the 7 stored vectors, and C_t only needs their zero flags and `zeroRunBeyond`.
 
-Decoder, `DecompressionState` against `DecoderState`:
+Decoder, `DecoderState` against `DecoderState`:
 
 | Functional field | Imperative field | Relation |
 |---|---|---|

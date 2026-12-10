@@ -31,6 +31,8 @@ tests/fixtures/adapters/*/Cargo.lock
 adapters/*/build/
 adapters/*/target/
 adapters/common/rust/*/target/
+adapters/*/project/target/
+tests/fixtures/adapters/*/project/target/
 # the shared crate is only ever built as a path dependency, so its lock file is never read
 adapters/common/rust/*/Cargo.lock
 

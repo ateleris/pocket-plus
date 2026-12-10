@@ -1,10 +1,10 @@
 package pocket.test
 
 import stainless.collection.{List as SList, Nil as SNil}
-import pocket.Encoder
+import pocket.specification.{Encoder, EncoderState}
 import pocket.old.{Decompressor, DecompressorState}
 
-/** Cross-checks PocketExecSpec's encoder against PocketPlus's array-based Decompressor. */
+/** Cross-checks the specification's Encoder against PocketPlus's array-based Decompressor. */
 object CrossCheckTest {
   def toArray(l: SList[Boolean]): Array[Boolean] = {
     l.toScala.toArray
@@ -16,7 +16,7 @@ object CrossCheckTest {
   case class Failure(step: Int, expected: String, got: String, packetBits: Int)
 
   def runSequence(f: Int, steps: Int, seed: Long): Option[Failure] = {
-    import pocket.PocketExecSpec.*
+    import EncoderState.build0
     val rnd = new scala.util.Random(seed)
     val F = BigInt(f)
     val m0 = build0(F)
@@ -26,7 +26,7 @@ object CrossCheckTest {
 
     def randBits(): SList[Boolean] = toSList(IndexedSeq.fill(f)(rnd.nextBoolean()))
 
-    var params = CompressionState(
+    var params = EncoderState(
       t = 0, f = F, m0 = m0, pts = SNil(),
       itMinusOne = build0(F), btMinusOne = build0(F), mtMinusOne = m0, dts = SNil()
     )
