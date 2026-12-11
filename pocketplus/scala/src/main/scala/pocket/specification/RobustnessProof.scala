@@ -48,24 +48,74 @@ object RobustnessProof {
     traceWithLoss.init.forall(_.isEmpty)
   }
 
-  // def validTraceWithLoss(encoderStateBefore: EncoderState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean = {
-  //   require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
-  //   require(Encoder.paramsTraceValid(encoderStateBefore.t, ftTrace, rtTrace, robustnessTTrace))
-  //   require(trace.forall(it => it.size == encoderStateBefore.f))
-  //   require(encodedTrace == Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
-  //   require(traceWithLoss.size == trace.size)
+  def validTraceWithLoss(encoderStateBefore: EncoderState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Boolean = {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(Encoder.paramsTraceValid(encoderStateBefore.t, ftTrace, rtTrace, robustnessTTrace))
+    require(trace.forall(it => it.size == encoderStateBefore.f))
+    require(encodedTrace == Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
+    require(traceWithLoss.size == trace.size)
+    decreases(trace.size)
 
-  //   traceWithLoss match {
-  //     case Nil() => true
-  //     case Cons(None(), tl) => 
-  //       // We are at the beginning of the trace.
-  //       val aroundLoss = traceWithLoss.take(1 + robustnessTTrace.head)
-  //       validTraceWithLoss(encoderStateBefore, trace.tail, encodedTrace.tail, tl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
-  //     case Cons(Some(packet), tl) =>
-  //       val (nextCs, _) = Encoder.step(encoderStateBefore, trace.head, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)
-  //       packet == encodedTrace.head && validTraceWithLoss(nextCs, trace.tail, encodedTrace.tail, tl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
-  //   }
-  // }
+    (trace, encodedTrace, traceWithLoss) match {
+      case (Nil(), Nil(), Nil()) => true
+      case (Cons(hd, tl), Cons(encodedHd, encodedTl), Cons(Some(packet), packetTl)) =>
+        val encoderStateAfter = Encoder.step(encoderStateBefore, hd, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)._2
+        packet == encodedHd && validTraceWithLoss(encoderStateAfter, tl, encodedTl, packetTl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
+
+      case (Cons(_, _), Cons(_, _), Cons(None(), _)) =>
+        // We are at the beginning of a loss: the section made of the lost packets and of the first packet received
+        // after them is a valid trace around a loss, and the rest of the trace is checked from the encoder state
+        // after this section.
+        val lost = leadingLosses(traceWithLoss)
+        if lost == traceWithLoss.size then false // The trace has to end with a packet that is received
+        else {
+          val n = lost + 1
+          ghostExpr(lemmaEncodeTraceSplit(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace, n))
+          val encoderStateAfter = Encoder.encodeTrace(encoderStateBefore, trace.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n))._2
+          validTraceAroundLoss(encoderStateBefore, trace.take(n), encodedTrace.take(n), traceWithLoss.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n)) &&
+          validTraceWithLoss(encoderStateAfter, trace.drop(n), encodedTrace.drop(n), traceWithLoss.drop(n), ptTrace.drop(n), ftTrace.drop(n), rtTrace.drop(n), robustnessTTrace.drop(n))
+        }
+    }
+  }
+
+  /** Number of packets lost at the beginning of the trace, before the first packet received. */
+  def leadingLosses(traceWithLoss: List[Option[List[Boolean]]]): BigInt = {
+    decreases(traceWithLoss)
+    traceWithLoss match {
+      case Cons(None(), tl) => 1 + leadingLosses(tl)
+      case _ => BigInt(0)
+    }
+  }.ensuring(res => 0 <= res && res <= traceWithLoss.size)
+
+  /**
+    * Encoding a trace is encoding its first n vectors, then the others from the encoder state reached after them.
+    * The two parts satisfy the preconditions of Encoder.encodeTrace.
+    */
+  @ghost @inlineOnce @opaque
+  def lemmaEncodeTraceSplit(cs: EncoderState, trace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt], n: BigInt): Unit = {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(trace.forall(it => it.size == cs.f))
+    require(Encoder.paramsTraceValid(cs.t, ftTrace, rtTrace, robustnessTTrace))
+    require(0 <= n && n <= trace.size)
+    decreases(n)
+    if n > 0 then {
+      val nextCs = Encoder.step(cs, trace.head, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)._2
+      lemmaEncodeTraceSplit(nextCs, trace.tail, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail, n - 1)
+    }
+  }.ensuring(_ =>
+    trace.take(n).forall(it => it.size == cs.f) &&
+    Encoder.paramsTraceValid(cs.t, ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n)) && {
+      val (prefix, mid) = Encoder.encodeTrace(cs, trace.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n))
+      val (all, last) = Encoder.encodeTrace(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+      mid.f == cs.f && mid.t == cs.t + n &&
+      trace.drop(n).forall(it => it.size == mid.f) &&
+      Encoder.paramsTraceValid(mid.t, ftTrace.drop(n), rtTrace.drop(n), robustnessTTrace.drop(n)) &&
+      all.take(n) == prefix && {
+        val (suffix, lastOfSuffix) = Encoder.encodeTrace(mid, trace.drop(n), ptTrace.drop(n), ftTrace.drop(n), rtTrace.drop(n), robustnessTTrace.drop(n))
+        all.drop(n) == suffix && last == lastOfSuffix
+      }
+    }
+  )
 
    /**
     * Round trip across a loss: the decoder is in sync with the encoder before the trace, every packet of the trace
