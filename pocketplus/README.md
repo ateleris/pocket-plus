@@ -115,6 +115,12 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   machine-written): `-Wno-parentheses` and, until the step bodies of `PocketImperative.scala` are
   written, `-Wno-unused-parameter`. Every platform builds with the gate on, and CI adds a second
   Linux pass with `CC=clang` — gcc and clang warn about disjoint things.
+- **MISRA C:2023.** The `Coding standards` workflow (`.github/workflows/coding-standards.yml`) runs
+  the MISRA C:2023 queries of
+  [CodeQL Coding Standards](https://github.com/github/codeql-coding-standards) on
+  `native/generated/pocketplus.c` whenever the generated C changes. It lists the violations per
+  guideline in the job summary and in code scanning, and fails only on a violation of a mandatory
+  guideline: the GenC output does violate required and advisory ones (it has `goto`, for one).
 - **32-bit builds.** The flight target is 32-bit; `build.sh` honours `CC`, so
   `CC="cc -m32" ./native/build.sh` produces an i386 library (the dev container ships
   `gcc-multilib`/`libc6-dev-i386` on x86 hosts for this; CI does the same). It is a *compile* gate
