@@ -18,6 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from pocketbench.benchmark import MIN_BUDGET_ITERATIONS, BenchMetrics, BuildInfo
+from pocketbench.conformance import ConformanceResult, rule_summary
 from pocketbench.validate import ValidationResult
 
 _OPERATIONS = ("compress", "decompress")
@@ -470,3 +471,17 @@ def validation_markdown(results: list[ValidationResult]) -> str:
                 row.append("pass")
         lines.append(f"| {ds} | " + " | ".join(row) + " |")
     return "\n".join(lines) + "\n"
+
+
+def conformance_markdown(results: list[ConformanceResult], mode: str) -> str:
+    """Per-impl conformance counts for a CI job summary; vector names stay in the local log."""
+    lines = [
+        f"### Conformance ({mode})",
+        "",
+        "| Implementation | Total | Passed | Failed |",
+        "|---|--:|--:|--:|",
+        *(f"| {r.impl} | {r.total:,} | {r.passed:,} | {r.failed:,} |" for r in results),
+    ]
+    rules = [f"- {r.impl} encoder failures by input rule: {rule_summary(r)}"
+             for r in results if r.rules]
+    return "\n".join(lines + ([""] + rules if rules else [])) + "\n"

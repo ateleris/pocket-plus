@@ -195,9 +195,8 @@ def test_conformance_passes_jobs_through(tmp_path):
     data = tmp_path / "suite"
     (data / "encoder_input").mkdir(parents=True)
     (data / "encoder_input" / "encoder_sequence_0000.raw+config").write_bytes(b"\x00")
-    (data / "file_list.csv").write_text("path,size,sha256\n")
     cfg = _cfg(tmp_path)
-    cfg.conformance_suite = ConformanceSuite(name="s", data_dir=data, manifest=data / "file_list.csv")
+    cfg.conformance_suite = ConformanceSuite(name="s", data_dir=data)
     run = PocketBench(cfg).conformance(["mock"], mode="encoder", build=False, jobs=2)
     (r,) = run.results
     assert (r.total, r.failed) == (1, 1)

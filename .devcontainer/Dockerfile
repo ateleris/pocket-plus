@@ -7,12 +7,14 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
 
 # clang for native/build.sh (the GenC output uses C99 VLAs — same reason the
 # Windows build uses ClangCL); Python 3.12 (Ubuntu 24.04's python3) matches CI;
-# curl for the Coursier launcher below.
+# curl for the Coursier launcher below; tmux for terminal sessions that outlive
+# a VS Code window.
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get install -y --no-install-recommends \
         clang clangd build-essential \
         python3 python3-venv python3-pip \
         curl ca-certificates unzip zip \
+        tmux \
     && rm -rf /var/lib/apt/lists/* \
     # native/build.sh invokes `cc`; point it at clang instead of gcc.
     && update-alternatives --install /usr/bin/cc cc /usr/bin/clang 100

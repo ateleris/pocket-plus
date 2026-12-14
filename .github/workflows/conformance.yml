@@ -1,0 +1,144 @@
+name: conformance
+
+# Runs `pocket-bench conformance` against the licensed UAB/CNES yellow book. Manual trigger only:
+# the suite sits age-encrypted on the self-hosted runner, is decrypted into $RUNNER_TEMP for the
+# run and deleted afterwards. Only per-impl counts leave the machine (log and job summary): never
+# upload the results directory, vector bytes, or `explain --frame` output.
+
+on:
+  workflow_dispatch:
+    inputs:
+      implementation:
+        description: Implementation to run
+        type: choice
+        default: all
+        options:
+          - all
+          - reference-c
+          - reference-cpp
+          - pocketrust-u32
+          - pocketrust-u64
+          - pocketplus-scala
+      mode:
+        description: Conformance phase
+        type: choice
+        default: both
+        options:
+          - both
+          - encoder
+          - decoder
+      limit:
+        description: Only the first N vectors per phase (0 = all)
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+env:
+  CCSDS124_REPO: tanagraspace/ccsds124
+  CCSDS124_REF: main
+
+jobs:
+  conformance:
+    name: conformance (${{ inputs.implementation }}, ${{ inputs.mode }})
+    runs-on: [self-hosted, linux, x64]
+    defaults:
+      run:
+        working-directory: pocketbench
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The reference-* adapters build from this checkout; the suite carries its own expected outputs.
+      - name: Checkout ccsds124
+        if: inputs.implementation == 'all' || startsWith(inputs.implementation, 'reference-')
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.CCSDS124_REPO }}
+          ref: ${{ env.CCSDS124_REF }}
+          path: pocketbench/implementations/ccsds124
+
+      - name: Check runner tools
+        env:
+          IMPL: ${{ inputs.implementation }}
+        run: |
+          tools=(age unzip)
+          if [ "$IMPL" = all ] || [[ "$IMPL" == reference-* ]]; then tools+=(gcc g++ make); fi
+          for tool in "${tools[@]}"; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "::error::$tool is required on the self-hosted runner"
+              exit 1
+            fi
+          done
+
+      - name: Install Rust (edition 2024 crates need >= 1.85)
+        if: inputs.implementation == 'all' || startsWith(inputs.implementation, 'pocketrust-')
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: pocketbench/uv.lock
+
+      - name: Sync dependencies
+        run: uv sync
+
+      - name: Install Java
+        if: inputs.implementation == 'all' || inputs.implementation == 'pocketplus-scala'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Install sbt
+        if: inputs.implementation == 'all' || inputs.implementation == 'pocketplus-scala'
+        uses: sbt/setup-sbt@v1
+
+      # Fork PRs never get secrets, but this workflow has no PR trigger anyway: the check just
+      # turns a missing secret into a readable error instead of an age failure.
+      - name: Decrypt dataset
+        env:
+          DATASET_KEY: ${{ secrets.DATASET_KEY }}
+        run: |
+          if [ -z "$DATASET_KEY" ]; then
+            echo "::error::DATASET_KEY not available (missing secret)"
+            exit 1
+          fi
+          age -d -i - -o "$RUNNER_TEMP/data.zip" /data/yellowbook_test_vectors.zip.age <<<"$DATASET_KEY"
+          unzip -q "$RUNNER_TEMP/data.zip" -d "$RUNNER_TEMP/dataset"
+          rm "$RUNNER_TEMP/data.zip"
+          mapfile -t found < <(find "$RUNNER_TEMP/dataset" -type d -name encoder_input)
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "::error::expected one encoder_input/ folder in the dataset, found ${#found[@]}"
+            exit 1
+          fi
+          echo "CONFORMANCE_DATA_DIR=$(dirname "${found[0]}")" >> "$GITHUB_ENV"
+
+      # The config must sit in config/: pocketbench finds adapters/ and datasets/ relative to it.
+      - name: Run conformance
+        env:
+          IMPL: ${{ inputs.implementation }}
+          MODE: ${{ inputs.mode }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          cat > config/conformance-ci.toml <<EOF
+          [settings]
+          ccsds124_root = "../implementations/ccsds124"
+          results_dir = "$RUNNER_TEMP/conformance-results"
+          conformance_data_dir = "$CONFORMANCE_DATA_DIR"
+          EOF
+          if [ "$IMPL" = all ]; then
+            impls=(reference-c reference-cpp pocketrust-u32 pocketrust-u64 pocketplus-scala)
+          else
+            impls=("$IMPL")
+          fi
+          args=()
+          for impl in "${impls[@]}"; do args+=(--impl "$impl"); done
+          uv run pocket-bench conformance -c config/conformance-ci.toml "${args[@]}" \
+            --mode "$MODE" --limit "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
+
+      # A backup: the runner already empties $RUNNER_TEMP after each job.
+      - name: Remove dataset
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/dataset" "$RUNNER_TEMP/data.zip" "$RUNNER_TEMP/conformance-results"

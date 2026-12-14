@@ -21,7 +21,7 @@
 # the synthetic datasets still run.
 ccsds124_root = "../implementations/ccsds124"
 results_dir = "../results"
-# Extracted UAB/CNES conformance suite (encoder_input/, decoder_input/, file_list.csv). Licensed
+# Extracted UAB/CNES conformance suite ({encoder,decoder}_{input,output}/). Licensed
 # and machine-local, so it lives outside this repo and there is no default worth guessing. Leave
 # this commented out unless you run the `conformance` command: with it set to a path that does not
 # exist, the suite still loads and `conformance` fails on the missing files instead of skipping.

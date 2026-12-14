@@ -167,3 +167,39 @@ def test_validate_appends_a_markdown_summary(monkeypatch, tmp_path):
     text = summary.read_text()
     assert text.startswith("earlier step\n### Validation: 1 of 2 checks passed")
     assert "**FAIL** round-trip: 1 of 2 packets not decoded" in text
+
+
+class _CannedConformance:
+    class config:
+        class settings:
+            results_dir = Path("results")
+
+    def conformance(self, impls, **kwargs):
+        from pocketbench import encoder_rules
+        from pocketbench.api import ConformanceRun
+        from pocketbench.conformance import ConformanceResult
+
+        failing = ConformanceResult(
+            impl="impl-a", mode="both", total=1200, passed=1197, failed=3,
+            failures=["encoder_sequence_00001.124", "encoder_sequence_00002.124",
+                      "decoder_sequence_00003.raw+large_f"],
+            rules={"encoder_sequence_00001.124": "R > 7",
+                   "encoder_sequence_00002.124": encoder_rules.NO_RULE},
+        )
+        clean = ConformanceResult(impl="impl-b", mode="both", total=1200, passed=1200)
+        return ConformanceRun(results=[failing, clean], mode="both")
+
+
+def test_conformance_appends_counts_but_no_vector_names_to_the_summary(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "_load", lambda config: _CannedConformance())
+    summary = tmp_path / "summary.md"
+    summary.write_text("earlier step\n")
+    result = CliRunner().invoke(
+        cli.app, ["conformance", "--mode", "both", "--summary", str(summary)])
+    assert result.exit_code == 0, result.output
+    text = summary.read_text()
+    assert text.startswith("earlier step\n### Conformance (both)\n")
+    assert "| impl-a | 1,200 | 1,197 | 3 |" in text
+    assert "| impl-b | 1,200 | 1,200 | 0 |" in text
+    assert "impl-a encoder failures by input rule: 1 R > 7, 1 no input rule" in text
+    assert "sequence_0000" not in text

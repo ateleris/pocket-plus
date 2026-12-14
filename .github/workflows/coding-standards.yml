@@ -1,0 +1,155 @@
+name: Coding standards
+
+# Checks the C code against coding standards, with one job per standard. The checks run the queries
+# of CodeQL Coding Standards (https://github.com/github/codeql-coding-standards).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pocketplus/native/generated/**
+      - .github/workflows/coding-standards.yml
+  pull_request:
+    paths:
+      - pocketplus/native/generated/**
+      - .github/workflows/coding-standards.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # A release of CodeQL Coding Standards and the CodeQL CLI which that release supports
+  # (supported_codeql_configs.json in its sources): its queries are compiled for that CLI.
+  # Change the two together.
+  CODING_STANDARDS_VERSION: 2.63.0
+  CODEQL_VERSION: 2.23.9
+
+jobs:
+  # MISRA C:2023 on the C that GenC generates (pocketplus/native/generated).
+  #
+  # The violations go to the job summary, to code scanning (Security tab) and to a SARIF artifact.
+  # The job fails only when a mandatory guideline is violated, the category MISRA allows no
+  # deviation from: the generated C does violate required and advisory guidelines (it has functions
+  # with several `return`, for one).
+  #
+  # The queries cover the guidelines that static analysis can decide, which is most of MISRA C:2023
+  # but not all of it, so a green job is not by itself a claim of compliance.
+  misra-c:
+    name: MISRA C:2023 (generated C)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # to upload the results to code scanning
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the CodeQL CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          url="https://github.com/github/codeql-cli-binaries/releases/download/v$CODEQL_VERSION"
+          curl --fail --location --silent --show-error --remote-name-all \
+            "$url/codeql-linux64.zip" "$url/codeql-linux64.zip.checksum.txt"
+          sha256sum --check codeql-linux64.zip.checksum.txt
+          unzip -q codeql-linux64.zip
+          echo "$PWD/codeql" >> "$GITHUB_PATH"
+
+      # From the release rather than with `codeql pack download`: CodeQL 2.23.9 cannot read the
+      # manifest that the package registry has for version 2.63.0 of the pack.
+      - name: Download the MISRA C queries
+        working-directory: ${{ runner.temp }}
+        run: |
+          url="https://github.com/github/codeql-coding-standards/releases/download/v$CODING_STANDARDS_VERSION"
+          curl --fail --location --silent --show-error --remote-name-all \
+            "$url/coding-standards-codeql-packs.zip" "$url/checksums.txt"
+          sha256sum --check --ignore-missing checksums.txt
+          unzip -q coding-standards-codeql-packs.zip misra-c-coding-standards.tgz
+          mkdir misra-c
+          tar -xzf misra-c-coding-standards.tgz -C misra-c
+
+      # CodeQL analyzes what it sees the compiler read, so compiling the generated C alone limits
+      # the analysis to it. It is compiled as native/build.sh does: as C99, with its assertions.
+      # This is the committed file, which ci.yml checks to be what GenC generates.
+      - name: Create the CodeQL database
+        run: >
+          codeql database create "$RUNNER_TEMP/database" --language=cpp
+          --command="gcc -std=c99 -pedantic -c pocketplus/native/generated/pocketplus.c -o /dev/null"
+
+      # misra-c-default.qls is the suite for MISRA C:2023
+      - name: Run the MISRA C:2023 queries
+        run: >
+          codeql database analyze "$RUNNER_TEMP/database"
+          "$RUNNER_TEMP/misra-c/codeql-suites/misra-c-default.qls"
+          --format=sarifv2.1.0 --output=misra-c.sarif --threads=0
+
+      - name: Summarize the violations per guideline
+        id: summary
+        run: |
+          python3 - misra-c.sarif <<'EOF'
+          import collections, json, os, re, sys
+
+          run = json.load(open(sys.argv[1]))["runs"][0]
+          tool = run["tool"]
+          queries = [q for part in [tool["driver"], *tool["extensions"]] for q in part.get("rules", [])]
+          results = collections.Counter(result["ruleId"] for result in run["results"])
+
+          # A guideline can be checked by several queries, each of which has its own title
+          categories, violated, rows = {}, set(), []
+          for query in queries:
+              tags = " ".join(query["properties"]["tags"])
+              kind, *numbers = re.search(r"external/misra/id/(\S+)", tags).group(1).split("-")
+              guideline = (kind, *map(int, numbers))
+              categories[guideline] = re.search(r"external/misra/obligation/(\S+)", tags).group(1)
+              if results[query["id"]]:
+                  violated.add(guideline)
+                  title = query["shortDescription"]["text"].split(": ", 1)[-1]
+                  rows.append((guideline, results[query["id"]], title))
+
+          def count(category, guidelines):
+              return sum(categories[guideline] == category for guideline in guidelines)
+
+          pack = next(e for e in tool["extensions"] if e["name"] == "codeql/misra-c-coding-standards")
+          lines = [
+              "## MISRA C:2023 on the generated C",
+              "",
+              f"CodeQL {tool['driver']['semanticVersion']} with CodeQL Coding Standards"
+              f" {pack['semanticVersion'].split('+')[0]} checked {len(categories)} guidelines and found"
+              f" {sum(results.values())} violations of {len(violated)} of them.",
+              "",
+              "| Category | Guidelines checked | Violated |",
+              "| --- | ---: | ---: |",
+              *(f"| {category.capitalize()} | {count(category, categories)} | {count(category, violated)} |"
+                for category in ("mandatory", "required", "advisory")),
+              "",
+              "| Guideline | Category | Violations | Query |",
+              "| --- | --- | ---: | --- |",
+              *(f"| {guideline[0].capitalize()} {'.'.join(map(str, guideline[1:]))}"
+                f" | {categories[guideline].capitalize()} | {violations} | {title} |"
+                for guideline, violations, title in sorted(rows)),
+          ]
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("\n".join(lines) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"mandatory={count('mandatory', violated)}\n")
+          EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: misra-c-sarif
+          path: misra-c.sarif
+
+      # Not for a pull request from a fork, whose token cannot write to code scanning
+      - name: Upload the results to code scanning
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: misra-c.sarif
+          category: misra-c
+
+      - name: Fail on a violation of a mandatory guideline
+        if: steps.summary.outputs.mandatory != '0'
+        run: |
+          echo "::error::${{ steps.summary.outputs.mandatory }} mandatory MISRA C guideline(s) violated: see the job summary."
+          exit 1

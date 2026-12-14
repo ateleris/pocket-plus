@@ -431,9 +431,7 @@ def _pb(tmp_path, data_dir):
         settings=Settings(ccsds124_root=tmp_path, results_dir=tmp_path / "results"),
         datasets={},
         adapters=[mock],
-        conformance_suite=ConformanceSuite(
-            name="synthetic", data_dir=data_dir, manifest=data_dir / "file_list.csv"
-        ),
+        conformance_suite=ConformanceSuite(name="synthetic", data_dir=data_dir),
     )
     return PocketBench(cfg)
 

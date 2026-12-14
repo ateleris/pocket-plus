@@ -468,7 +468,6 @@ class PocketBench:
 
         msg = self._message_cb(on_message)
         progress = self._progress_cb(on_progress)
-        manifest = conformance.load_manifest(suite.manifest)
         prepared = self._prepare(
             impls, command="conformance", build=build, max_packet_bits=None, on_message=msg
         )
@@ -484,7 +483,6 @@ class PocketBench:
                     conformance.run(
                         p,
                         data_dir=suite.data_dir,
-                        manifest=manifest,
                         mode=mode,
                         results_file=results_file,
                         limit=limit or None,
