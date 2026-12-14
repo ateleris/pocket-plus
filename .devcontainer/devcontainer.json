@@ -6,6 +6,9 @@
     // Match the base image's user; VS Code remaps its uid/gid to yours
     // on Linux so bind-mounted files stay owned by you.
     "remoteUser": "vscode",
+    // Don't stop the container when the VS Code window closes, so long
+    // builds left running in tmux survive. Stop it with `docker stop` instead.
+    "shutdownAction": "none",
     "features": {
         // JDK for Stainless/GenC: the JVM args used by pocketplus/native/build.sh and
         // pocketplus/python/pocketplus/verify.py (--sun-misc-unsafe-memory-access)

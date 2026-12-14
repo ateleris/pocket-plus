@@ -35,13 +35,13 @@ jobs:
         working-directory: pocketbench
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust (edition 2024 crates need >= 1.85)
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: pocketbench/uv.lock
@@ -51,7 +51,7 @@ jobs:
 
       # sbt builds pocketplus-scala and the scala-identity plumbing fixture; it gets Scala and
       # Stainless from Maven Central.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -73,13 +73,13 @@ jobs:
         working-directory: pocketbench
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # `path` is relative to the workspace root, not to defaults.working-directory. One checkout
       # backs both the reference adapters (${ccsds124_root}/implementations/<lang>) and the
       # reference datasets (${ccsds124_root}/test-vectors); config/ci.toml points the variable here.
       - name: Checkout ccsds124 (reference-c / reference-cpp)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.CCSDS124_REPO }}
           ref: ${{ env.CCSDS124_REF }}
@@ -98,7 +98,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: pocketbench/uv.lock
@@ -106,7 +106,7 @@ jobs:
       - name: Sync dependencies
         run: uv sync
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
