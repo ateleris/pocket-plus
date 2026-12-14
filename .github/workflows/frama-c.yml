@@ -28,9 +28,10 @@ jobs:
   # Absence of undefined behavior, with Eva (abstract interpretation), from the entry point of
   # pocketplus/native/frama-c/eva_driver.c, which states the preconditions of the Scala.
   #
-  # For now the job reports the alarms, in the job summary and in the logs it uploads, and only
-  # fails when Frama-C itself fails: pass --strict to run-eva.sh to make the alarms fail it, once the
-  # remaining ones are understood.
+  # The job fails when an analysis raises an alarm, an error or a warning, does not prove an
+  # assertion or a precondition it reaches, or does not go through an exported function
+  # (pocketplus/native/frama-c/eva_report.py). The report is the job summary, and it is uploaded with
+  # the logs and the saved analyses, which `ivette -load` opens.
   #
   # This is the committed C, which ci.yml checks to be what GenC generates.
   eva:
@@ -42,30 +43,24 @@ jobs:
 
       # The image runs as its own user, which cannot write in the checkout: the sources are mounted
       # read-only, and the output goes to a directory that anyone can write.
+      # This step only fails when Frama-C does: the next one reads the logs and gives the verdict.
       - name: Run Eva
         run: |
           mkdir -m 777 "$RUNNER_TEMP/eva"
           docker run --rm \
-            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/eva:/out" -e PP_EVA_OUT=/out \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/eva:/out" \
+            -e PP_EVA_OUT=/out -e PP_EVA_REPORT=0 \
             "$FRAMA_C_IMAGE" /repo/pocketplus/native/frama-c/run-eva.sh
 
-      # The summary that Eva prints at the end of each analysis: coverage, alarms per kind, and
-      # statuses of the assertions and preconditions.
-      - name: Summarize the analyses
+      - name: Report
         if: always()
         run: |
-          for log in "$RUNNER_TEMP"/eva/f*.log; do
-            [ -e "$log" ] || continue
-            f="$(basename "$log" .log)"
-            {
-              echo "### Vectors of ${f#f} bits: $(grep -c '^\[eva:alarm\]' "$log" || true) alarm(s)"
-              echo '```'
-              sed -n '/ANALYSIS SUMMARY/,$p' "$log"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
+          status=0
+          python3 pocketplus/native/frama-c/eva_report.py "$RUNNER_TEMP/eva" "$RUNNER_TEMP/eva/report.md" || status=$?
+          cat "$RUNNER_TEMP/eva/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      - name: Upload the logs and the saved analyses
+      - name: Upload the report, the logs and the saved analyses
         if: always()
         uses: actions/upload-artifact@v7
         with:

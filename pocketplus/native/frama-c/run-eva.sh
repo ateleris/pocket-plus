@@ -7,19 +7,22 @@
 # Eva needs an entry point: eva_driver.c calls every exported function from any state that satisfies
 # its Scala precondition, for one size of vectors, so there is one analysis per size.
 #
-# Usage: run-eva.sh [--strict]
-#   --strict           fail when an analysis raises an alarm (without it, only when Frama-C fails)
+# This script runs the analyses and keeps their logs; eva_report.py reads the logs, writes the report
+# and decides whether the analyses pass. This script calls it when there is a python3, and then
+# exits with its status.
+#
+# Usage: run-eva.sh
 #   PP_EVA_SIZES       sizes of vectors to analyze, in bits (default below)
 #   PP_EVA_PRECISION   -eva-precision, 0 to 11 (default 3): higher is slower, with fewer false alarms
 #   PP_EVA_OUT         output directory (default native/build/eva), which receives for each size the
-#                      log (f<size>.log) and the saved analysis (f<size>.sav), to open with
-#                      `frama-c -load f<size>.sav -gui` or `ivette -load f<size>.sav`
+#                      log (f<size>.log), the exit status of Frama-C (f<size>.status) and the saved
+#                      analysis (f<size>.sav), to open with `ivette -load f<size>.sav`; and the
+#                      report (report.md)
+#   PP_EVA_REPORT      0 to only run the analyses: CI does, as the Docker image of Frama-C is not
+#                      known to have a python3, and runs eva_report.py in the next step
 #
 # Needs frama-c on the PATH; CI uses the framac/frama-c Docker image (.github/workflows/frama-c.yml).
-set -euo pipefail
-
-strict=0
-[ "${1:-}" = "--strict" ] && strict=1
+set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 native="$(dirname "$here")"
@@ -29,10 +32,11 @@ precision="${PP_EVA_PRECISION:-3}"
 read -r -a sizes <<< "${PP_EVA_SIZES:-1 31 32 33 64 65535}"
 
 command -v frama-c >/dev/null || { echo "frama-c not found on PATH" >&2; exit 1; }
-mkdir -p "$out"
-frama-c -version
+mkdir -p "$out" || exit 1
+rm -f "$out"/f*.log "$out"/f*.status "$out"/f*.sav "$out/report.md"
+frama-c -version | tee "$out/version.txt"
 
-alarms_total=0
+failed=0
 for f in "${sizes[@]}"; do
   log="$out/f$f.log"
   echo "::group::Eva, vectors of $f bits"
@@ -43,16 +47,22 @@ for f in "${sizes[@]}"; do
     "$native/generated/pocketplus.c" "$here/eva_driver.c" \
     -main eva_main \
     -eva -eva-precision "$precision" \
-    -save "$out/f$f.sav" 2>&1 | tee "$log"
+    -save "$out/f$f.sav" > "$log" 2>&1
+  status=$?
+  echo "$status" > "$out/f$f.status"
+  cat "$log"
   echo "::endgroup::"
-  # Eva reports each alarm as a warning of the category eva:alarm. A failed `assert` of the C is one
-  # of them, on the precondition of __FC_assert.
-  alarms="$(grep -c '^\[eva:alarm\]' "$log" || true)"
-  alarms_total=$((alarms_total + alarms))
-  echo "f = $f: $alarms alarm(s)"
+  if [ "$status" -ne 0 ]; then
+    echo "Frama-C exited with status $status for vectors of $f bits" >&2
+    failed=1
+  fi
 done
 
-echo "Total: $alarms_total alarm(s); logs and saved analyses in $out"
-if [ "$strict" = 1 ] && [ "$alarms_total" -gt 0 ]; then
-  exit 1
+if [ "${PP_EVA_REPORT:-1}" != 0 ] && command -v python3 >/dev/null; then
+  python3 "$here/eva_report.py" "$out" "$out/report.md"
+  status=$?
+  echo "Report: $out/report.md"
+  exit "$status"
 fi
+echo "Logs and saved analyses in $out; run eva_report.py on it for the report and the verdict."
+exit "$failed"
