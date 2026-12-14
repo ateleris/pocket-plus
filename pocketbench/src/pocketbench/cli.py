@@ -321,6 +321,10 @@ def conformance(
     build: Annotated[bool, typer.Option(help="Build conformance harnesses first.")] = True,
     limit: Annotated[int, typer.Option(help="Only the first N vectors per phase (0 = all).")] = 0,
     jobs: Annotated[int, typer.Option(help="Vectors run at a time (0 = one per CPU).")] = 0,
+    summary: Annotated[
+        Path | None,
+        typer.Option(help="Append the counts as markdown to this file, e.g. $GITHUB_STEP_SUMMARY."),
+    ] = None,
 ):
     """Run the UAB/CNES conformance suite for the selected implementations."""
     pb = _load(config)
@@ -352,6 +356,9 @@ def conformance(
                           highlight=False)
     for r in run.results:
         console.print(f"[dim]{r.impl}: full log -> {r.results_file}[/dim]")
+    if summary is not None:
+        with summary.open("a") as fh:
+            fh.write(report.conformance_markdown(run.results, mode))
 
 
 @app.command()

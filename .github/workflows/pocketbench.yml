@@ -3,9 +3,9 @@ name: pocketbench
 # CI for the pocketbench harness (pocketbench/). The pocketplus codec has its own workflow,
 # ci.yml; both live here at the repo root, the only place GitHub reads workflows from.
 #
-# CI NEVER runs `conformance` (the licensed UAB/CNES yellow book must not be uploaded to
-# GitHub-hosted runners) nor `bench` / `profile` (perf numbers are not meaningful on shared
-# runners).
+# `conformance` runs only in conformance.yml, on manual trigger, since it needs the licensed
+# UAB/CNES yellow book. Neither workflow runs `bench` / `profile` (perf numbers are not meaningful
+# on a shared runner).
 #
 # Nothing here needs a secret, so both jobs also run on pull requests from forks.
 

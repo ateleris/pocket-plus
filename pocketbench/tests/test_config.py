@@ -88,7 +88,6 @@ def test_conformance_suite_discovered(cfg):
     suite = cfg.conformance_suite
     assert suite is not None
     assert suite.data_dir == settings.conformance_data_dir
-    assert suite.manifest.name == "file_list.csv"
 
 
 def test_select_datasets_subset(cfg):

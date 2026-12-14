@@ -287,16 +287,17 @@ source = "${ccsds124_root}/test-vectors"    # link; omit if the data is present 
 ### `kind = "conformance"`
 
 The UAB/CNES suite, used only by `conformance`. Always link-only (too large / licensed to commit).
-It binds the suite dir with its expected-output manifest:
+It binds the suite dir, which holds each input beside its expected output
+(`{encoder,decoder}_{input,output}/`):
 
 ```toml
-kind     = "conformance"
-source   = "${conformance_data_dir}"                          # extracted suite
-manifest = "${ccsds124_root}/crossvalidation/file_list.csv"
+kind   = "conformance"
+source = "${conformance_data_dir}"     # extracted suite
 ```
 
-`${conformance_data_dir}` and `${ccsds124_root}` expand from `[settings]` in `config.toml`, so the
-machine-specific paths stay out of git.
+`${conformance_data_dir}` expands from `[settings]` in `config.toml`, so the machine-specific path
+stays out of git. Extending the suite means adding input and expected-output pairs; there is no
+separate list of hashes to keep in step.
 
 ## Per-implementation isolation
 

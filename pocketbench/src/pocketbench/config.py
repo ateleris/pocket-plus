@@ -34,25 +34,23 @@ class Dataset(BaseModel):
 
 
 class ConformanceSuite(BaseModel):
-    """The UAB/CNES conformance suite: a linked data dir plus its expected-output manifest.
+    """The UAB/CNES conformance suite: a linked data dir of inputs and their expected outputs.
 
-    Does not fit the per-packet ``Dataset`` model (it is self-describing, multi-vector, compared
-    against ``file_list.csv``), so it is its own descriptor consumed only by the ``conformance``
-    command.
+    Does not fit the per-packet ``Dataset`` model (it is self-describing and multi-vector), so it
+    is its own descriptor consumed only by the ``conformance`` command.
     """
 
     model_config = ConfigDict(frozen=True)
 
     name: str
-    data_dir: Path          # extracted suite: encoder_input/, decoder_input/
-    manifest: Path          # file_list.csv (expected size + SHA-256 per vector)
+    data_dir: Path          # extracted suite: {encoder,decoder}_{input,output}/
 
 
 class Settings(BaseModel):
     ccsds124_root: Path
     results_dir: Path
-    # Path to the extracted UAB/CNES conformance suite (encoder_input/,
-    # decoder_input/, file_list.csv). Optional; only needed by `conformance`.
+    # Path to the extracted UAB/CNES conformance suite ({encoder,decoder}_{input,output}/).
+    # Optional; only needed by `conformance`.
     conformance_data_dir: Path | None = None
     # Adapters kept outside this repo, discovered like adapters/<name>/. Optional.
     local_adapters_dir: Path | None = None
@@ -189,7 +187,7 @@ def load_config(path: str | Path) -> Config:
             for ds in load_reference(disc):
                 datasets[ds.name] = ds
         elif disc.manifest.kind == "conformance":
-            conformance_suite = load_conformance(disc, repo_root=repo_root, variables=variables)
+            conformance_suite = load_conformance(disc)
 
     return Config(
         settings=Settings(

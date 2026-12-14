@@ -24,14 +24,13 @@ class DatasetManifest:
     `kind` selects the loader. `source` is where the data lives: a repo-relative path, a `${var}`
     escape hatch, or None when the data is present in the folder itself. `vector` names a single
     reference vector; when omitted a `reference` manifest is a collection (every vector under
-    `source`). `manifest` is the conformance-only sidecar path (file_list.csv).
+    `source`).
     """
 
     name: str
     kind: str
     source: str | None
     vector: str | None
-    manifest: str | None
     dir: Path
 
 
@@ -48,7 +47,6 @@ def load_dataset_manifest(dataset_dir: Path) -> DatasetManifest:
         kind=kind,
         source=data.get("source"),
         vector=data.get("vector"),
-        manifest=data.get("manifest"),
         dir=dataset_dir,
     )
 

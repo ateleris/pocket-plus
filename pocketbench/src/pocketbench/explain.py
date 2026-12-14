@@ -1,9 +1,8 @@
 """Explain why one UAB/CNES conformance vector diverged from the reference output.
 
 `conformance` reports *which* vectors failed; this module says *what* differed, by diffing an
-implementation's output against the suite's expected output. The suite ships the expected bytes
-(`encoder_output/`, `decoder_output/`), which the graded sweep never reads because it compares only
-size + SHA-256, so ground truth is already on disk.
+implementation's output against the suite's expected output (`encoder_output/`, `decoder_output/`),
+the same files `conformance` compares against.
 
 **Decoder output is diffed structurally.** Its format is self-describing, so it can be parsed with
 no POCKET+ knowledge here: a sequence of **frames**, each a status byte plus (for status 0x00)

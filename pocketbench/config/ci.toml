@@ -7,6 +7,5 @@
 # so this is the only line that differs from config.toml.
 ccsds124_root = "../implementations/ccsds124"
 results_dir = "../results"
-# conformance_data_dir is deliberately absent: the licensed UAB/CNES yellow book must never be
-# uploaded to a GitHub-hosted runner, so CI never runs `conformance` and the conformance dataset
-# is skipped at load when its source cannot resolve.
+# conformance_data_dir is deliberately absent, so the conformance dataset is skipped at load.
+# .github/workflows/conformance.yml writes its own config with the decrypted suite's path.

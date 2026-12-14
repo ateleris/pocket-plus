@@ -1,14 +1,11 @@
-"""UAB/CNES conformance: run each suite vector through an adapter and compare it to the manifest.
+"""UAB/CNES conformance: run each suite vector through an adapter and compare it to the suite's output.
 
-The suite is 7,935 encoder + 16,965 decoder vectors (``.raw+config`` / ``.124+config``) plus a
-``file_list.csv`` manifest of expected size + SHA-256. Each vector is re-framed into the record
-container (``records.py``, which copies bytes and judges nothing), run through the same
-``compress`` / ``decompress`` verb every other command uses, converted back to the suite's format
-and compared by size and SHA-256. Every implementation runs every vector: whatever its codec does
-with a malformed input is the result.
-
-Python rather than ccsds124's ``run_crossvalidation.sh``, whose CRLF handling is fragile on the
-Windows filesystem and which spawns ``sha256sum`` per file.
+The suite is 7,935 encoder + 16,965 decoder vectors (``.raw+config`` / ``.124+config``), each with
+its expected output beside it (``encoder_output/*.124`` / ``decoder_output/*.raw+large_f``). Each
+vector is re-framed into the record container (``records.py``, which copies bytes and judges
+nothing), run through the same ``compress`` / ``decompress`` verb every other command uses,
+converted back to the suite's format and compared byte for byte with that expected output. Every
+implementation runs every vector: whatever its codec does with a malformed input is the result.
 
 It reports, it does not grade: counts, the failing vector names and why each failed, and no
 verdict, so a failing vector never affects the exit code (only a run that could not execute does).
@@ -18,7 +15,6 @@ A failing encoder vector's reason also names the yellow-book input rule it break
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import tempfile
@@ -32,10 +28,10 @@ from pocketbench import adapter, encoder_rules, records
 from pocketbench.adapter import VerbRun
 from pocketbench.orchestrate import Prepared
 
-# Per phase: (input subdir, input suffix, output-name suffix, manifest subdir).
+# Per phase: (input subdir, input suffix, output subdir, output suffix).
 _PHASES = {
-    "encoder": ("encoder_input", ".raw+config", ".124", "/encoder_output/"),
-    "decoder": ("decoder_input", ".124+config", ".raw+large_f", "/decoder_output/"),
+    "encoder": ("encoder_input", ".raw+config", "encoder_output", ".124"),
+    "decoder": ("decoder_input", ".124+config", "decoder_output", ".raw+large_f"),
 }
 
 # Per phase: (re-frame the suite input, convert the output back, the verb that runs it).
@@ -75,17 +71,6 @@ def rule_summary(result: ConformanceResult) -> str:
     return ", ".join(f"{n:,} {rule}" for rule, n in result.by_rule())
 
 
-def load_manifest(path: Path) -> dict[str, tuple[int, str]]:
-    """Parse file_list.csv into {manifest_path: (size, sha256)}."""
-    manifest: dict[str, tuple[int, str]] = {}
-    for line in path.read_text().splitlines():
-        parts = line.split(",")
-        if len(parts) != 3 or parts[0] == "path":
-            continue
-        manifest[parts[0]] = (int(parts[1]), parts[2].strip())
-    return manifest
-
-
 @dataclass(frozen=True)
 class VectorRun:
     """Outcome of running one suite vector through an adapter."""
@@ -113,7 +98,6 @@ def run(
     p: Prepared,
     *,
     data_dir: Path,
-    manifest: dict[str, tuple[int, str]],
     mode: str,
     results_file: Path | None = None,
     limit: int | None = None,
@@ -121,7 +105,7 @@ def run(
     timeout: int = 60,
     jobs: int | None = None,
 ) -> ConformanceResult:
-    """Run the selected phase(s) through the adapter and compare each output to the manifest.
+    """Run the selected phase(s) through the adapter and compare each output to the suite's.
 
     Vectors run ``jobs`` at a time (default: one per CPU), each in its own adapter process and
     working directory, so the result does not depend on ``jobs``.
@@ -131,18 +115,18 @@ def run(
     with tempfile.TemporaryDirectory() as tmp, \
             ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 1) as pool:
         for phase in phases:
-            in_subdir, in_suffix, out_suffix, csv_subdir = _PHASES[phase]
+            in_subdir, in_suffix, out_subdir, out_suffix = _PHASES[phase]
             inputs = sorted((data_dir / in_subdir).glob(f"*{in_suffix}"))
             if limit is not None:
                 inputs = inputs[:limit]
 
             def check(input_file: Path, phase=phase, in_suffix=in_suffix, out_suffix=out_suffix,
-                      csv_subdir=csv_subdir) -> tuple[str, Failure | None]:
+                      out_subdir=out_subdir) -> tuple[str, Failure | None]:
                 out_name = input_file.name[: -len(in_suffix)] + out_suffix
                 workdir = Path(tempfile.mkdtemp(dir=tmp))
                 try:
                     return out_name, _failure(p, phase, input_file, workdir,
-                                              manifest.get(csv_subdir + out_name), timeout)
+                                              data_dir / out_subdir / out_name, timeout)
                 finally:
                     shutil.rmtree(workdir, ignore_errors=True)
 
@@ -176,16 +160,13 @@ def packets_out(vr: VectorRun) -> int | None:
 
 def _failure(
     p: Prepared, phase: str, input_file: Path, workdir: Path,
-    expected: tuple[int, str] | None, timeout: int,
+    expected: Path, timeout: int,
 ) -> Failure | None:
-    """Why the vector failed, or None when its output matches the manifest."""
-    if expected is None:
-        return Failure("no manifest entry")
+    """Why the vector failed, or None when its output equals the suite's expected output."""
+    if not expected.is_file():
+        return Failure("no expected output")
     vr = run_vector(p, phase, input_file, workdir, timeout)
-    if (
-        vr.data is not None and len(vr.data) == expected[0]
-        and hashlib.sha256(vr.data).hexdigest() == expected[1]
-    ):
+    if vr.data is not None and vr.data == expected.read_bytes():
         return None
     reason = "mismatch" if vr.run.reason == "ok" else vr.run.reason
     if phase != "encoder":

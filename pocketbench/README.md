@@ -195,12 +195,17 @@ uv run pocket-bench conformance --impl reference-c --limit 200   # quick smoke t
 
 These vectors are **not** pocketbench datasets: they are self-describing `.raw+config` files
 (embedded `large_f`, mask, and per-packet flags). pocketbench re-frames each vector into the record container, runs it through the same
-`compress` / `decompress` verb every command uses, and compares the output (size + SHA-256) to
-`crossvalidation/file_list.csv`. It **reports rather than grades**: you get total / passed / failed per
+`compress` / `decompress` verb every command uses, and compares the output byte for byte with the
+suite's own expected output (`encoder_output/`, `decoder_output/`), so extending the suite only
+takes more input and output pairs. It **reports rather than grades**: you get total / passed / failed per
 impl and each failing vector with its reason in `results/conformance-<impl>.txt`, with no pass/fail
 verdict. A
 failing vector never affects the exit code; only a run that could not execute does. Conformance is
-local-only: the licensed yellow-book vectors are never uploaded, so it never runs in CI.
+never part of the push / pull-request CI. The `conformance` workflow
+(`.github/workflows/conformance.yml`) runs it on manual trigger on the self-hosted runner, with
+the implementation, mode and limit chosen when starting it: it decrypts the suite into the job's
+temporary folder, deletes it afterwards, and reports only per-impl counts (log and job summary).
+`--summary <file>` appends those counts as markdown, without vector names.
 
 Requirements:
 - `[settings] conformance_data_dir` in the config must point at the extracted suite.
@@ -273,8 +278,9 @@ Note that the conformance cell runs the **full** suite (24,900 vectors) as writt
 `config/config.toml` holds only `[settings]`: the `ccsds124_root` checkout location, `results_dir`,
 and the local-only `conformance_data_dir`. It is gitignored, since those paths are machine-specific;
 `config/config.example.toml` is the committed template. `config/ci.toml` is the committed variant the
-GitHub workflow uses, and differs only in that it omits `conformance_data_dir` (the licensed
-UAB/CNES yellow book must never reach a hosted runner).
+`pocketbench` workflow uses, and differs only in that it omits `conformance_data_dir`. The
+`conformance` workflow writes its own `config/conformance-ci.toml` at run time, because the
+decrypted suite's path is only known then.
 
 Neither implementations nor datasets are configured here. Each implementation is a wrapper folder
 `adapters/<name>/` with its own `adapter.toml`, and each test set is a folder `datasets/<name>/`

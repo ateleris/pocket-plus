@@ -1,7 +1,7 @@
 """Loaders that map a discovered dataset into a uniform descriptor.
 
 reference -> list[config.Dataset] (params read from each vector's *-metadata.json).
-conformance  -> config.ConformanceSuite (binds suite dir + file_list.csv).
+conformance  -> config.ConformanceSuite (binds the suite dir).
 """
 
 import json
@@ -33,12 +33,8 @@ def _vector(root: Path, stem: str, input_name: str, params: dict, meta_input_fil
     )
 
 
-def _discovered(name: str, source: Path, *, vector=None, manifest=None):
-    m = DatasetManifest(
-        name=name, kind="reference" if manifest is None else "conformance",
-        source=str(source), vector=vector, manifest=manifest,
-        dir=source,
-    )
+def _discovered(name: str, source: Path, *, vector=None, kind="reference"):
+    m = DatasetManifest(name=name, kind=kind, source=str(source), vector=vector, dir=source)
     return DiscoveredDataset(manifest=m, resolved_source=source, error=None)
 
 
@@ -109,11 +105,9 @@ def test_reference_unknown_vector_raises(tmp_path):
         load_reference(_discovered("x", root, vector="nope"))
 
 
-def test_conformance_binds_suite_dir_and_manifest(tmp_path):
+def test_conformance_binds_suite_dir(tmp_path):
     suite = tmp_path / "suite"
     suite.mkdir()
-    d = _discovered("uab-crossval", suite, manifest="${ccsds124_root}/cv/file_list.csv")
-    got = load_conformance(d, repo_root=tmp_path, variables={"ccsds124_root": "/opt/c"})
+    got = load_conformance(_discovered("uab-crossval", suite, kind="conformance"))
     assert got.name == "uab-crossval"
     assert got.data_dir == suite
-    assert got.manifest == Path("/opt/c/cv/file_list.csv")
