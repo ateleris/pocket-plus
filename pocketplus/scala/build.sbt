@@ -2,7 +2,7 @@
 // of the Scala 3 compiler (https://epfl-lara.github.io/stainless/installation.html#maven-central).
 // Nothing else is installed for Stainless; install_solvers.sh downloads the z3 and cvc5 binaries the
 // verification uses (its plugin bundles a native Z3, which does not prove every VC).
-val stainlessVersion = "0.11.2"
+val stainlessVersion = "0.11.5"
 
 // The files Stainless verifies (the `verify` project) and translates to C (the `genc` task). Their
 // paths are relative to src/main/scala/pocket.
@@ -47,7 +47,7 @@ lazy val stainlessSettings = Seq(
   version := "0.1.0-SNAPSHOT",
   // The Scala 3 compiler of the lab, with which Stainless is built
   scalaOrganization := "ch.epfl.lara",
-  scalaVersion := "3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY",
+  scalaVersion := "3.11.0-RC1-bin-20261213-84c455a-NIGHTLY",
   libraryDependencies += "ch.epfl.lara" %% "stainless-library" % stainlessVersion,
   addCompilerPlugin(("ch.epfl.lara" % "stainless-dotty-plugin" % stainlessVersion).cross(CrossVersion.full)),
 )
@@ -66,10 +66,13 @@ lazy val root = (project in file("."))
     run / fork := true,
     javaOptions += "-Xss256m",
 
-    // GenC runs the main class of Stainless, which the plugin JAR contains with its dependencies
+    // GenC runs the main class of Stainless, which is in the plugin JAR with its dependencies, except
+    // the Scala compiler. The JAR of the Stainless library has to come before it: GenC reads the
+    // definitions of the library from TASTy files, which the plugin JAR does not have.
     genc := {
       val output = (baseDirectory.value / ".." / "native" / "generated" / "pocketplus.c").getCanonicalFile
-      val stainlessJars = (StainlessGenC / update).value.select(configurationFilter(StainlessGenC.name))
+      val pluginJars = (StainlessGenC / update).value.select(configurationFilter(StainlessGenC.name))
+      val stainlessJars = (Compile / managedClasspath).value.files ++ scalaInstance.value.allJars ++ pluginJars
       val sources = gencSources.map(f => (pocketDir.value / f).getAbsolutePath)
       val args = Seq("--config-file=false", "--genc", "--skip-verification", s"--genc-output=$output") ++ sources
       val options = ForkOptions()

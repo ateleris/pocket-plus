@@ -1,4 +1,4 @@
-val stainlessVersion = "0.11.2"
+val stainlessVersion = "0.11.5"
 
 val pocketplusSource = sys.props.getOrElse("pocketplus.source",
   sys.error("pass the pocketplus checkout as -Dpocketplus.source=<dir>"))
@@ -8,7 +8,7 @@ val adapter = taskKey[File]("Writes build/adapter, a launcher for the compiled a
 lazy val root = (project in file("."))
   .settings(
     scalaOrganization := "ch.epfl.lara",
-    scalaVersion := "3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY",
+    scalaVersion := "3.11.0-RC1-bin-20261213-84c455a-NIGHTLY",
     libraryDependencies += "ch.epfl.lara" %% "stainless-library" % stainlessVersion,
     addCompilerPlugin(("ch.epfl.lara" % "stainless-dotty-plugin" % stainlessVersion).cross(CrossVersion.full)),
     scalacOptions ++= Seq("-P:stainless:verify:false", "-P:stainless:ghost-elim:true"),

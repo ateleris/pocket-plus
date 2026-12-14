@@ -30,8 +30,8 @@ jobs:
   #
   # The violations go to the job summary, to code scanning (Security tab) and to a SARIF artifact.
   # The job fails only when a mandatory guideline is violated, the category MISRA allows no
-  # deviation from: the generated C does violate required and advisory guidelines (it has `goto`,
-  # for one).
+  # deviation from: the generated C does violate required and advisory guidelines (it has functions
+  # with several `return`, for one).
   #
   # The queries cover the guidelines that static analysis can decide, which is most of MISRA C:2023
   # but not all of it, so a green job is not by itself a claim of compliance.
