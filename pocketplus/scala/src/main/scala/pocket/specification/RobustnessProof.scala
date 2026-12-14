@@ -157,6 +157,111 @@ object RobustnessProof {
     finalDs == DecoderState.decoderView(finalCs)
   })
 
+  /**
+    * The decoder reconstructed every input vector whose packet was received, and nothing for the lost ones.
+    */
+  def decodedExceptLost(trace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], decoded: List[Option[List[Boolean]]]): Boolean = {
+    decreases(trace)
+    (trace, traceWithLoss, decoded) match {
+      case (Nil(), Nil(), Nil()) => true
+      case (Cons(it, tl), Cons(packet, packetTl), Cons(decodedIt, decodedTl)) =>
+        (if packet.isDefined then decodedIt == Some(it) else decodedIt.isEmpty) &&
+        decodedExceptLost(tl, packetTl, decodedTl)
+      case _ => false
+    }
+  }
+
+  /**
+    * Round trip of a trace with losses: the decoder is in sync with the encoder before the trace, and every loss
+    * section of the trace is a valid trace around a loss (see validTraceWithLoss). Then the decoder reconstructs the
+    * input vector of every packet it receives, and is in sync with the encoder after the trace.
+    *
+    * By induction on the trace, with the round trip of one packet when the first packet is received, and the round
+    * trip across a loss when it is lost.
+    */
+  @ghost @inlineOnce @opaque
+  def theoremRoundTripTraceWithLosses(encoderStateBefore: EncoderState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(Encoder.paramsTraceValid(encoderStateBefore.t, ftTrace, rtTrace, robustnessTTrace))
+    require(trace.forall(it => it.size == encoderStateBefore.f))
+    require(encodedTrace == Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1)
+    require(traceWithLoss.size == trace.size)
+    require(validTraceWithLoss(encoderStateBefore, trace, encodedTrace, traceWithLoss, ptTrace, ftTrace, rtTrace, robustnessTTrace))
+    // Witness: the first packet of a stream of 1-bit vectors (f_t = r_t = 1), which is not lost.
+    requireWitness({
+      val cs = EncoderState(0, 1, List(false), Nil[Boolean](), List(false), List(false), List(false), Nil[List[Boolean]]())
+      val trace = List(List(false))
+      val ones = List(true)
+      val rs = List(BigInt(0))
+      val encoded = Encoder.encodeTrace(cs, trace, ones, ones, ones, rs)._1
+      theoremRoundTripTraceWithLosses(cs, trace, encoded, List(Some(encoded.head)), ones, ones, ones, rs)
+    })
+    decreases(trace.size)
+    val cs = encoderStateBefore
+    (trace, encodedTrace, traceWithLoss) match {
+      case (Nil(), _, _) => ()
+      case (Cons(hd, tl), Cons(encodedHd, encodedTl), Cons(Some(packet), packetTl)) =>
+        // The packet is received: round trip of one packet
+        mainRoundTripTheorem(cs, hd, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)
+        mainStateSynchronizationTheorem(cs, hd, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)
+        val nextCs = Encoder.step(cs, hd, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)._2
+        theoremRoundTripTraceWithLosses(nextCs, tl, encodedTl, packetTl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
+      case _ =>
+        // The packet is lost: round trip across the loss, up to the first packet received
+        val n = leadingLosses(traceWithLoss) + 1
+        lemmaEncodeTraceSplit(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace, n)
+        val midCs = Encoder.encodeTrace(cs, trace.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n))._2
+        theoremRoundTripWithLosses(cs, trace.take(n), encodedTrace.take(n), traceWithLoss.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n))
+        theoremRoundTripTraceWithLosses(midCs, trace.drop(n), encodedTrace.drop(n), traceWithLoss.drop(n), ptTrace.drop(n), ftTrace.drop(n), rtTrace.drop(n), robustnessTTrace.drop(n))
+
+        val decoded = Decoder.decodeTrace(DecoderState.decoderView(cs), traceWithLoss)._1
+        lemmaDecodeTraceSplit(DecoderState.decoderView(cs), traceWithLoss, n)
+        lemmaDecodedAroundLoss(trace.take(n), traceWithLoss.take(n), decoded.take(n))
+        lemmaDecodedExceptLostSplit(trace, traceWithLoss, decoded, n)
+    }
+  }.ensuring(_ => {
+    val (_, finalCs) = Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState.decoderView(encoderStateBefore), traceWithLoss)
+    decodedExceptLost(trace, traceWithLoss, decoded) &&
+    finalDs == DecoderState.decoderView(finalCs)
+  })
+
+  /** Decoding a trace is decoding its first n packets, then the others from the decoder state reached after them. */
+  @ghost @inlineOnce @opaque
+  def lemmaDecodeTraceSplit(ds: DecoderState, packets: List[Option[List[Boolean]]], n: BigInt): Unit = {
+    require(0 <= n && n <= packets.size)
+    decreases(n)
+    if n > 0 then lemmaDecodeTraceSplit(Decoder.step(ds, packets.head)._2, packets.tail, n - 1)
+  }.ensuring(_ => {
+    val (prefix, mid) = Decoder.decodeTrace(ds, packets.take(n))
+    val (all, last) = Decoder.decodeTrace(ds, packets)
+    val (suffix, lastOfSuffix) = Decoder.decodeTrace(mid, packets.drop(n))
+    all.take(n) == prefix && all.drop(n) == suffix && last == lastOfSuffix
+  })
+
+  /** Around a loss, where only the last packet is received, only the last input vector is reconstructed. */
+  @ghost @inlineOnce @opaque
+  def lemmaDecodedAroundLoss(trace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], decoded: List[Option[List[Boolean]]]): Unit = {
+    require(trace.size >= 1 && traceWithLoss.size == trace.size && decoded.size == trace.size)
+    require(allUndefinedExceptLast(traceWithLoss))
+    require(decoded.init.forall(_.isEmpty) && decoded.last == Some(trace.last))
+    decreases(trace)
+    trace match {
+      case Cons(_, Nil()) => ()
+      case Cons(_, tl) => lemmaDecodedAroundLoss(tl, traceWithLoss.tail, decoded.tail)
+    }
+  }.ensuring(_ => decodedExceptLost(trace, traceWithLoss, decoded))
+
+  @ghost @inlineOnce @opaque
+  def lemmaDecodedExceptLostSplit(trace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], decoded: List[Option[List[Boolean]]], n: BigInt): Unit = {
+    require(traceWithLoss.size == trace.size && decoded.size == trace.size)
+    require(0 <= n && n <= trace.size)
+    require(decodedExceptLost(trace.take(n), traceWithLoss.take(n), decoded.take(n)))
+    require(decodedExceptLost(trace.drop(n), traceWithLoss.drop(n), decoded.drop(n)))
+    decreases(n)
+    if n > 0 then lemmaDecodedExceptLostSplit(trace.tail, traceWithLoss.tail, decoded.tail, n - 1)
+  }.ensuring(_ => decodedExceptLost(trace, traceWithLoss, decoded))
+
   // --------------------------------------------------------------- ROBUSTNESS PROOF ---------------------------------------------------------------
 
   /** OR of the vectors of size f in ds, all zeros if there is none. */
