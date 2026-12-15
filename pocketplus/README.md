@@ -59,7 +59,7 @@ because it is slow; results are cached under `scala/.stainless-cache`, so re-run
 changed VCs. The solvers and their limits are set in `scala/stainless.conf`: z3 and cvc5 are bounded
 by resource limits, which do not depend on the machine or its load, and a per-VC timeout remains for
 Princess, which has none. Set `POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are checked at once
-(default 4; CI uses 1, see `verify.py`).
+(default 4; CI sets it in `.github/workflows/ci.yml`, see `verify.py`).
 
 `scala/stainless.conf` also sets `sat-precond = all`: for every function, Stainless checks that some
 values satisfy its preconditions, so that a contract that nothing can satisfy does not pass as
