@@ -129,14 +129,25 @@ jobs:
           conformance_data_dir = "$CONFORMANCE_DATA_DIR"
           EOF
           if [ "$IMPL" = all ]; then
-            impls=(reference-c reference-cpp pocketrust-u32 pocketrust-u64 pocketplus-scala)
+            impls=(reference-c reference-cpp pocketrust-u32 pocketrust-u64)
+          elif [ "$IMPL" = pocketplus-scala ]; then
+            impls=()
           else
             impls=("$IMPL")
           fi
-          args=()
-          for impl in "${impls[@]}"; do args+=(--impl "$impl"); done
-          uv run pocket-bench conformance -c config/conformance-ci.toml "${args[@]}" \
-            --mode "$MODE" --limit "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
+          conformance() {
+            uv run pocket-bench conformance -c config/conformance-ci.toml "$@" \
+              --mode "$MODE" --limit "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
+          }
+          if [ "${#impls[@]}" -gt 0 ]; then
+            args=()
+            for impl in "${impls[@]}"; do args+=(--impl "$impl"); done
+            conformance "${args[@]}"
+          fi
+          # One JVM per vector with -Xss1g: a JVM per CPU exhausts the runner's memory and takes the runner down.
+          if [ "$IMPL" = all ] || [ "$IMPL" = pocketplus-scala ]; then
+            conformance --impl pocketplus-scala --jobs 2
+          fi
 
       # A backup: the runner already empties $RUNNER_TEMP after each job.
       - name: Remove dataset
