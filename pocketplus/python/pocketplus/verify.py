@@ -26,9 +26,10 @@ SOLVERS_DIR = os.path.join(_REPO, "tools", "solvers", "bin")  # written by insta
 
 # VCs checked in parallel. Each VC runs the whole solver portfolio (z3, cvc5 and the in-process
 # Princess), so N workers mean up to 3N solver instances at once. Override with
-# POCKETPLUS_VERIFY_PARALLEL; CI sets 1: on a 4-vCPU runner, 4 workers starve Princess, the only
-# solver that proves the Int/BigInt conversion lemmas of datastructure/Utils.scala, until they
-# time out, while 1 worker verifies everything in under 3 minutes.
+# POCKETPLUS_VERIFY_PARALLEL (CI sets it in .github/workflows/ci.yml). Too many workers for the
+# cores starve Princess, the only solver that proves the Int/BigInt conversion lemmas of
+# datastructure/Utils.scala, until it times out: 4 workers did on the 4-vCPU GitHub-hosted runners,
+# where CI checked one VC at a time.
 N_THREADS = int(os.environ.get("POCKETPLUS_VERIFY_PARALLEL", "4"))
 
 # Options of the JVM of sbt, in which the compiler, and so Stainless, runs. -Dparallel is read by

@@ -91,6 +91,11 @@ jobs:
         env:
           LC_ALL: C.UTF-8
           LANG: C.UTF-8
-          # One VC at a time: see N_THREADS in python/pocketplus/verify.py.
-          POCKETPLUS_VERIFY_PARALLEL: "1"
-        run: pytest -s -m verify
+          # VCs checked at once: see N_THREADS in python/pocketplus/verify.py. The step logs the
+          # CPUs and memory of the runner, to choose it from.
+          POCKETPLUS_VERIFY_PARALLEL: "4"
+        run: |
+          printf 'Verifying %s VCs at once, on %s CPUs and %s of memory\n' \
+            "$POCKETPLUS_VERIFY_PARALLEL" "$(nproc)" \
+            "$(awk '/^MemTotal:/ { printf "%.1f GiB", $2 / 1048576 }' /proc/meminfo)"
+          pytest -s -m verify
