@@ -57,22 +57,17 @@ instead (`./verify.sh --parallel N` checks N VCs at a time, and a Stainless opti
 `sbt genc` translates the imperative codec to C, into `../native/generated/` (used by
 `../native/build.sh` and the Visual Studio project).
 
-### Main interest points
+### Entry points and proofs
 
-- main encoder implementation: specification/Encoder.scala:105
-  - which uses the `outputVector` function which follows the blue book closely: specification/Encoder.scala:151
-
-- main decoder implementation: specification/Decoder.scala:20
-  - which uses the `decodeOutputVector` function which mirrors the `outputVector` function: specification/Decoder.scala:63
-
-- main invertibility theorems:
-  - `mainRoundTripTheorem`: specification/RoundTripProof.scala:25
-    - proves that the decoding an encoded vector returns the original vector, for all possible inputs and states
-  - `mainStateSynchronizationTheorem`: specification/RoundTripProof.scala:51
-    - proves that the decoder state stays in sync with the encoder state, for all possible inputs and states, after encoding and decoding a vector
-
-- invertibility of sub-functions:
-  - `lemmarunLengthEncodeRoundTrip`: specification/RunLengthEncDec.scala:436
+- [`Encoder.step`](src/main/scala/pocket/specification/Encoder.scala) calls
+  `outputVector` to build one packet as specified in the blue book.
+- [`Decoder.step`](src/main/scala/pocket/specification/Decoder.scala) calls
+  `decodeOutputVector` to recover the input vector and mask from one packet.
+- [`RoundTripProof.scala`](src/main/scala/pocket/specification/RoundTripProof.scala)
+  contains `mainRoundTripTheorem`, which proves that decoding recovers the original input,
+  and `mainStateSynchronizationTheorem`, which proves that the decoder stays in sync with the encoder.
+- [`RunLengthEncDec.scala`](src/main/scala/pocket/specification/RunLengthEncDec.scala)
+  contains the proofs for the basic encoding functions, including `lemmarunLengthEncodeRoundTrip`.
 
 An overview figure of one encode/decode step and of the main theorems is in
 [`docs/verification_overview.md`](../../docs/verification_overview.md).

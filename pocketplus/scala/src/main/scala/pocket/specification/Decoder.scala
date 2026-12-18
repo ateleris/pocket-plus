@@ -61,12 +61,19 @@ object Decoder {
     * @return (it, mt)
     */
   def decodeOutputVector(st: DecoderState, ot: List[Boolean]): Option[(List[Boolean], List[Boolean])] = {
+    decodeFields(st.f, st.itMinusOne, st.mtMinusOne, ot)
+  }
+
+  /** The exact packet parser depends only on the previous input, mask and vector width. */
+  def decodeFields(f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean],
+                   ot: List[Boolean]): Option[(List[Boolean], List[Boolean])] = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
     // ht decoding
-    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, st.f)
+    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
     if xtSize == -1 then None()
     else {
       val (xtEncoded, afterXt) = ot.splitAtIndex(xtSize)
-      val xt: List[Boolean] = RunLengthEncDec.runLengthDecode(xtEncoded, st.f)
+      val xt: List[Boolean] = RunLengthEncDec.runLengthDecode(xtEncoded, f)
       if afterXt.size < 4 then None()
       else {
         val (vtBits, afterVt) = afterXt.splitAtIndex(4)
@@ -89,11 +96,11 @@ object Decoder {
               // mask recovered from ht, used when ft = 0
               val mtFromHt: List[Boolean] =
                 if vt == 0 || isAllZero(xt) then
-                  xor(st.mtMinusOne, xt.reverse)
+                  xor(mtMinusOne, xt.reverse)
                 else {
                   val yt: List[Boolean] = if et == List(true) then kt else List.fill(hammingWeight(xt))(false)
                   // Y_t = BE(NOT(M_t).reverse, X_t) (see Encoder.outputVector), so insert it back into NOT(M_{t-1}).reverse
-                  not(RunLengthEncDec.bitInsertionFunction(not(st.mtMinusOne).reverse, xt, yt)).reverse
+                  not(RunLengthEncDec.bitInsertionFunction(not(mtMinusOne).reverse, xt, yt)).reverse
                 }
 
               // qt decoding: (ft, mt, rest of the packet)
@@ -105,11 +112,11 @@ object Decoder {
                 else if afterHt.head == false then
                   Some((false, mtFromHt, afterHt.tail))
                 else {
-                  val mtDiffSize = RunLengthEncDec.runLengthEncodingSize(afterHt.tail, st.f)
+                  val mtDiffSize = RunLengthEncDec.runLengthEncodingSize(afterHt.tail, f)
                   if mtDiffSize == -1 then None()
                   else {
                     val (mtDiffEncoded, afterQt) = afterHt.tail.splitAtIndex(mtDiffSize)
-                    Some((true, maskFromDiff(RunLengthEncDec.runLengthDecode(mtDiffEncoded, st.f).reverse), afterQt))
+                    Some((true, maskFromDiff(RunLengthEncDec.runLengthDecode(mtDiffEncoded, f).reverse), afterQt))
                   }
                 }
 
@@ -125,12 +132,12 @@ object Decoder {
                       if ut.isEmpty then None()
                       else {
                         val (count, it) = RunLengthEncDec.countDecodePrefix(ut)
-                        if count == st.f && it.size == st.f then Some((it, mt)) else None()
+                        if count == f && it.size == f then Some((it, mt)) else None()
                       }
                     } else {
                       val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
                       if ut.size == hammingWeight(selector) then
-                        Some((RunLengthEncDec.bitInsertionFunction(st.itMinusOne, selector, ut), mt))
+                        Some((RunLengthEncDec.bitInsertionFunction(itMinusOne, selector, ut), mt))
                       else
                         None()
                     }
