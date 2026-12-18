@@ -17,6 +17,7 @@ val verifiedSources = Seq(
   "specification/Decoder.scala",
   "specification/RoundTripProof.scala",
   "PocketImperative.scala",
+  "imperative/RunLengthEncDecMut.scala",
   "PocketExecSpecLemmas.scala",
   "ListLemmas.scala",
   "datastructure/arrays/BitArray.scala",
@@ -28,6 +29,7 @@ val verifiedSources = Seq(
 // the lemmas, which the codec refers to in its contracts and ghost code (none of them ends up in the C)
 val gencSources = Seq(
   "PocketImperative.scala",
+  "imperative/RunLengthEncDecMut.scala",
   "datastructure/arrays/BitArray.scala",
   "datastructure/Utils.scala",
   "specification/RunLengthEncDec.scala",
