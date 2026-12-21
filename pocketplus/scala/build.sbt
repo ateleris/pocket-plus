@@ -2,7 +2,7 @@
 // of the Scala 3 compiler (https://epfl-lara.github.io/stainless/installation.html#maven-central).
 // Nothing else is installed for Stainless; install_solvers.sh downloads the z3 and cvc5 binaries the
 // verification uses (its plugin bundles a native Z3, which does not prove every VC).
-val stainlessVersion = "0.11.5"
+val stainlessVersion = "0.11.6"
 
 // The files Stainless verifies (the `verify` project) and translates to C (the `genc` task). Their
 // paths are relative to src/main/scala/pocket.

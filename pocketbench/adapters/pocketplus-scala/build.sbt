@@ -1,4 +1,4 @@
-val stainlessVersion = "0.11.5"
+val stainlessVersion = "0.11.6"
 
 val pocketplusSource = sys.props.getOrElse("pocketplus.source",
   sys.error("pass the pocketplus checkout as -Dpocketplus.source=<dir>"))
