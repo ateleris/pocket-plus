@@ -80,16 +80,12 @@ static void clear(BitArray* thiss) {
 static void clearFrom(BitArray* thiss, int32_t k) {
     BitArray* thiss_0 = thiss;
     int32_t k_0 = k;
-    while (true) {
-        if (k_0 < isize_uint32(&thiss_0->data)) {
-            update_uint32(&thiss_0->data, k_0, 0U);
-            BitArray* thiss_0_0 = thiss_0;
-            int32_t k_0_0 = k_0 + 1;
-            thiss_0 = thiss_0_0;
-            k_0 = k_0_0;
-            continue;
-        }
-        return;
+    while (k_0 < isize_uint32(&thiss_0->data)) {
+        update_uint32(&thiss_0->data, k_0, 0U);
+        BitArray* thiss_0_0 = thiss_0;
+        int32_t k_0_0 = k_0 + 1;
+        thiss_0 = thiss_0_0;
+        k_0 = k_0_0;
     }
 }
 
@@ -101,18 +97,14 @@ static void copyBitsFrom(BitArray* src, BitArray* dst, int32_t i) {
     BitArray* src_0 = src;
     BitArray* dst_0 = dst;
     int32_t i_0 = i;
-    while (true) {
-        if (i_0 < size(dst_0)) {
-            update(dst_0, i_0, apply(src_0, i_0));
-            BitArray* src_0_0 = src_0;
-            BitArray* dst_0_0 = dst_0;
-            int32_t i_0_0 = i_0 + 1;
-            src_0 = src_0_0;
-            dst_0 = dst_0_0;
-            i_0 = i_0_0;
-            continue;
-        }
-        return;
+    while (i_0 < size(dst_0)) {
+        update(dst_0, i_0, apply(src_0, i_0));
+        BitArray* src_0_0 = src_0;
+        BitArray* dst_0_0 = dst_0;
+        int32_t i_0_0 = i_0 + 1;
+        src_0 = src_0_0;
+        dst_0 = dst_0_0;
+        i_0 = i_0_0;
     }
 }
 
