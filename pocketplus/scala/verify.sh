@@ -22,6 +22,7 @@ JAVA_OPTS="-Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/specification/Decoder.scala\
   ./src/main/scala/pocket/specification/RoundTripProof.scala\
   ./src/main/scala/pocket/PocketImperative.scala\
+  ./src/main/scala/pocket/imperative/RunLengthEncDecMut.scala\
   ./src/main/scala/pocket/PocketExecSpecLemmas.scala\
   ./src/main/scala/pocket/ListLemmas.scala\
   ./src/main/scala/pocket/datastructure/arrays/BitArray.scala\
