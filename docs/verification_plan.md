@@ -162,8 +162,30 @@ object Decoder {
       st: DecoderState,
       ot: List[Boolean]
   ): (Option[List[Boolean]], DecoderState)
+
+  def decodePrefix(
+      st: DecoderState,
+      bits: List[Boolean]
+  ): Option[(List[Boolean], DecoderState, List[Boolean])]
+
+  def decodePacket(
+      st: DecoderState,
+      packet: List[Boolean]
+  ): Option[(List[Boolean], DecoderState, List[Boolean])]
 }
 ```
+
+`Decoder.step` receives exactly o_t. The two other functions are the ones a caller uses, since the size of o_t is not known before it is decoded:
+
+- `decodePrefix` decodes the output vector at the start of `bits` and returns, with I_t and the next state, the bits that follow it. It assumes nothing on these bits: delimiting the packets stays outside the codec. It is what reads a file of concatenated output vectors.
+- `decodePacket` decodes a packet as the transport layer delivers it, in whole bytes (`packet.size % 8 == 0` is its precondition): it is `decodePrefix`, with the check that the returned suffix is the padding, 0 to 7 bits, all zero (green book 3.3.6 a to c). The check is in the decoder so that a packet with an invalid padding is rejected before the state changes. The number of padding bits is the size of the suffix.
+
+Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the properties stated on `Decoder.step` hold for them:
+
+- `theoremDecodePrefixSound`: when `decodePrefix(st, bits)` returns `(it, st', suffix)`, `bits` is `decodedPrefix ++ suffix` for the list `decodedPrefix` that it decoded, and `Decoder.step(st, decodedPrefix)` returns `(Some(it), st')`.
+- `theoremDecodePrefixComplete`: when `Decoder.step(st, ot)` decodes, `decodePrefix(st, ot ++ suffix)` returns the same input vector and state, and `suffix`, for every `suffix`.
+- `theoremDecodePacketSound` and `theoremDecodePacketComplete`: the same for `decodePacket`, with a suffix that is a padding.
+- `theoremDecodePacketTraceEquivalent`: `decodePacketTrace` on the padded packets returns what `decodeTrace` returns on the packets, when these all decode.
 
 ## Imperative Implementation
 
@@ -295,7 +317,7 @@ object DecoderMut {
 }
 ```
 
-Buffers carry their own size in bits: the size of `out` in `encodeStep` is the capacity the call may write, and the size of `packet` in `decodeStep` is the number of bits received. `decodeStep` returns the number of bits it consumed, so the caller can tell o_t from what follows it. On the packet path the transport delimits packets in octets (D2 F-04), the leftover is the 0 to 7 padding bits that the caller checks (green book 3.3.6 a to c), and in a file it is the next vector. The functional `Decoder.step` currently receives exactly o_t; aligning it with this signature is the open question in `docs/questions.md`.
+Buffers carry their own size in bits: the size of `out` in `encodeStep` is the capacity the call may write, and the size of `packet` in `decodeStep` is the number of bits received. `decodeStep` returns the number of bits it consumed, so the caller can tell o_t from what follows it. On the packet path the transport delimits packets in octets (D2 F-04), the leftover is the 0 to 7 padding bits that the caller checks (green book 3.3.6 a to c), and in a file it is the next vector. Its functional counterparts are `Decoder.decodePrefix`, which returns the leftover, and `Decoder.decodePacket`, which also checks that it is padding.
 
 ## Properties
 

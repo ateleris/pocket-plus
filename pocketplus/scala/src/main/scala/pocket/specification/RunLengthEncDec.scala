@@ -687,6 +687,89 @@ object RunLengthEncDec {
     }
   }.ensuring(_ => countDecodeSize(l ++ suffix) == countDecodeSize(l))
 
+  /** The size of a COUNT that is whole in `l` does not depend on what follows it. Unlike
+    * lemmaCountDecodeSizeIsNotAffectedBySuffix, `l` is any list, not the encoding of a given integer. */
+  @ghost @inlineOnce @opaque
+  def lemmaCountDecodeSizeWithSuffix(l: List[Boolean], suffix: List[Boolean]): Unit = {
+    require(l.size >= 1)
+    require(0 < countDecodeSize(l) && countDecodeSize(l) <= l.size)
+    l match {
+      case Cons(true, Cons(true, Cons(true, tl))) =>
+        assert(numberOfLeadingZeros(tl) < tl.size)
+        lemmaNLeadingZerosNotAffectedBySuffixWhenSmallerThanList(tl, suffix)
+      case _ => ()
+    }
+  }.ensuring(_ => countDecodeSize(l ++ suffix) == countDecodeSize(l))
+
+  /** A COUNT that is whole in `l` is decoded the same when something follows `l`, which stays after it. */
+  @ghost @inlineOnce @opaque
+  def lemmaCountDecodePrefixWithSuffix(l: List[Boolean], suffix: List[Boolean]): Unit = {
+    require(l.size >= 1)
+    require(0 < countDecodeSize(l) && countDecodeSize(l) <= l.size)
+    lemmaCountDecodeSizeWithSuffix(l, suffix)
+    ListUtils.lemmaSplitAtIndexAppendLeft(l, suffix, countDecodeSize(l))
+  }.ensuring(_ => countDecodePrefix(l ++ suffix) == (countDecodePrefix(l)._1, countDecodePrefix(l)._2 ++ suffix))
+
+  /** A run-length encoding that is whole in `l` has the same size when something follows `l`. Unlike
+    * lemmaRunLengthEncodingSizeCorrectWithSuffix, `l` is any list, not the encoding of a given vector. */
+  @ghost @inlineOnce @opaque
+  def lemmaRunLengthEncodingSizeWithSuffix(l: List[Boolean], suffix: List[Boolean], expectedSize: BigInt): Unit = {
+    require(expectedSize >= 0 && expectedSize <= MAX_F)
+    require(runLengthEncodingSize(l, expectedSize) != -1)
+    decreases(l.size)
+    l match {
+      case Cons(true, Cons(false, _)) => ()
+      case Cons(hd, tl) =>
+        lemmaCountDecodeSizeWithSuffix(l, suffix)
+        lemmaCountDecodePrefixWithSuffix(l, suffix)
+        val (currentCount, rest) = countDecodePrefix(l)
+        lemmaRunLengthEncodingSizeWithSuffix(rest, suffix, expectedSize - currentCount)
+    }
+  }.ensuring(_ => runLengthEncodingSize(l ++ suffix, expectedSize) == runLengthEncodingSize(l, expectedSize))
+
+  /** The converse of lemmaCountDecodeSizeWithSuffix: a COUNT of `l ++ suffix` that ends in `l` is a COUNT of `l`. */
+  @ghost @inlineOnce @opaque
+  def lemmaCountDecodeSizeWithoutSuffix(l: List[Boolean], suffix: List[Boolean]): Unit = {
+    require(l.size >= 1)
+    require(0 < countDecodeSize(l ++ suffix) && countDecodeSize(l ++ suffix) <= l.size)
+    l match {
+      case Cons(true, Cons(true, Cons(true, tl))) =>
+        assert(numberOfLeadingZeros(tl ++ suffix) < tl.size)
+        lemmaNLeadingZerosWithoutSuffix(tl, suffix)
+      case _ => ()
+    }
+  }.ensuring(_ => countDecodeSize(l) == countDecodeSize(l ++ suffix))
+
+  /** The converse of lemmaRunLengthEncodingSizeWithSuffix: a run-length encoding at the start of `l ++ suffix`
+    * that ends in `l` is one at the start of `l`. */
+  @ghost @inlineOnce @opaque
+  def lemmaRunLengthEncodingSizeWithoutSuffix(l: List[Boolean], suffix: List[Boolean], expectedSize: BigInt): Unit = {
+    require(expectedSize >= 0 && expectedSize <= MAX_F)
+    require(runLengthEncodingSize(l ++ suffix, expectedSize) != -1)
+    require(runLengthEncodingSize(l ++ suffix, expectedSize) <= l.size)
+    decreases(l.size)
+    l match {
+      case Cons(true, Cons(false, _)) => ()
+      case Cons(hd, tl) =>
+        lemmaCountDecodeSizeWithoutSuffix(l, suffix)
+        lemmaCountDecodePrefixWithSuffix(l, suffix)
+        val (currentCount, rest) = countDecodePrefix(l)
+        lemmaRunLengthEncodingSizeWithoutSuffix(rest, suffix, expectedSize - currentCount)
+      case Nil() => ()
+    }
+  }.ensuring(_ => runLengthEncodingSize(l, expectedSize) == runLengthEncodingSize(l ++ suffix, expectedSize))
+
+  /** The converse of lemmaNLeadingZerosNotAffectedBySuffixWhenSmallerThanList. */
+  @ghost @inlineOnce @opaque
+  def lemmaNLeadingZerosWithoutSuffix(l: List[Boolean], suffix: List[Boolean]): Unit = {
+    require(numberOfLeadingZeros(l ++ suffix) < l.size)
+    decreases(l)
+    l match {
+      case Cons(false, tl) => lemmaNLeadingZerosWithoutSuffix(tl, suffix)
+      case _ => ()
+    }
+  }.ensuring(_ => numberOfLeadingZeros(l) == numberOfLeadingZeros(l ++ suffix))
+
   @ghost @inlineOnce @opaque
   def lemmaNLeadingZerosNotAffectedBySuffixWhenSmallerThanList(l: List[Boolean], suffix: List[Boolean]): Unit = {
     require(numberOfLeadingZeros(l) < l.size)
