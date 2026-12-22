@@ -175,7 +175,7 @@ object Decoder {
 }
 ```
 
-`Decoder.step` receives exactly o_t. The two other functions are the ones a caller uses, since the size of o_t is not known before it is decoded:
+`Decoder.step` receives exactly o_t. The two other functions are the ones a caller would use, since the size of o_t is not known before it is decoded:
 
 - `decodePrefix` decodes the output vector at the start of `bits` and returns, with I_t and the next state, the bits that follow it. It assumes nothing on these bits: delimiting the packets stays outside the codec. It is what reads a file of concatenated output vectors.
 - `decodePacket` decodes a packet as the transport layer delivers it, in whole bytes (`packet.size % 8 == 0` is its precondition): it is `decodePrefix`, with the check that the returned suffix is the padding, 0 to 7 bits, all zero (green book 3.3.6 a to c). The check is in the decoder so that a packet with an invalid padding is rejected before the state changes. The number of padding bits is the size of the suffix.
