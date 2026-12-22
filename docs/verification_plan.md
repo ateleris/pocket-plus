@@ -182,9 +182,9 @@ object Decoder {
 
 Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the properties stated on `Decoder.step` hold for them:
 
-- `theoremDecodePrefixSound`: when `decodePrefix(st, bits)` returns `(it, st', suffix)`, `bits` is `decodedPrefix ++ suffix` for the list `decodedPrefix` that it decoded, and `Decoder.step(st, decodedPrefix)` returns `(Some(it), st')`.
-- `theoremDecodePrefixComplete`: when `Decoder.step(st, ot)` decodes, `decodePrefix(st, ot ++ suffix)` returns the same input vector and state, and `suffix`, for every `suffix`.
-- `theoremDecodePacketSound` and `theoremDecodePacketComplete`: the same for `decodePacket`, with a suffix that is a padding.
+- Postcondition of `decodePrefix`: when it returns `(it, st', suffix)`, `bits` is `decodedPrefix ++ suffix`, where `decodedPrefix = bits.take(bits.size - suffix.size)` is the list that it decoded.
+- `theoremDecodePrefixEquivalent`: for every `ot`, `suffix`, `it` and `st'`, `decodePrefix(st, ot ++ suffix) == Some((it, st', suffix))` if and only if `Decoder.step(st, ot) == (Some(it), st')`.
+- `theoremDecodePacketEquivalent`: the same for `decodePacket`, with a suffix that is a padding.
 - `theoremDecodePacketTraceEquivalent`: `decodePacketTrace` on the padded packets returns what `decodeTrace` returns on the packets, when these all decode.
 
 ## Imperative Implementation

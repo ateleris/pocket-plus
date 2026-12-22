@@ -53,9 +53,8 @@ object Decoder {
     * delimiting the packets stays outside the codec. Returns None if `bits` does not start with a well formed
     * output vector for the given state.
     *
-    * The bits before the suffix are an output vector that Decoder.step decodes to the same input vector and
-    * state (theoremDecodePrefixSound), and every output vector that Decoder.step decodes is decoded the same
-    * whatever follows it (theoremDecodePrefixComplete).
+    * The returned suffix is the rest of the input, after the bits that were decoded (postcondition), and
+    * decoding o_t followed by a suffix is decoding o_t with Decoder.step (theoremDecodePrefixEquivalent).
     *
     * @param st decoder state before o_t
     * @param bits o_t, followed by any bits
@@ -63,12 +62,15 @@ object Decoder {
     */
   def decodePrefix(st: DecoderState, bits: List[Boolean]): Option[(List[Boolean], DecoderState, List[Boolean])] = {
     decodeFieldsPrefix(st.f, st.itMinusOne, st.mtMinusOne, bits) match {
-      case Some((it, mt, suffix)) => Some((it, DecoderState(st.t + 1, st.f, it, mt), suffix))
+      case Some((it, mt, suffix)) =>
+        ghostExpr(lemmaDecodeFieldsPrefixSound(st.f, st.itMinusOne, st.mtMinusOne, bits))
+        Some((it, DecoderState(st.t + 1, st.f, it, mt), suffix))
       case None() => None()
     }: Option[(List[Boolean], DecoderState, List[Boolean])]
   }.ensuring(res => res match {
     case Some((it, nextSt, suffix)) =>
-      nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f && suffix.size <= bits.size
+      nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
+      && suffix.size <= bits.size && bits.take(bits.size - suffix.size) ++ suffix == bits
     case None() => true
   })
 
@@ -324,76 +326,54 @@ object Decoder {
   // ------------------------------------- EQUIVALENCE OF decodePrefix AND decodePacket WITH Decoder.step -------------------------------------
 
   /**
-    * What decodePrefix decodes, Decoder.step decodes: the input is the decoded prefix followed by the returned
-    * suffix, and Decoder.step on the decoded prefix returns the same input vector and the same state.
+    * decodePrefix on an output vector followed by a suffix is Decoder.step on the output vector: for every o_t and
+    * every suffix, decodePrefix on o_t ++ suffix returns an input vector, a state and this suffix if and only if
+    * Decoder.step on o_t returns this input vector and this state.
+    *
+    * With the postcondition of decodePrefix (its input is the bits it decoded followed by the suffix it returns),
+    * every result of decodePrefix is one of Decoder.step on the bits it decoded.
     */
   @ghost @inlineOnce @opaque
-  def theoremDecodePrefixSound(st: DecoderState, bits: List[Boolean]): Unit = {
-    require(decodePrefix(st, bits).isDefined)
-    requireWitness(theoremDecodePrefixSound(witnessState, witnessPaddedPacket))
-    lemmaDecodeFieldsPrefixSound(st.f, st.itMinusOne, st.mtMinusOne, bits)
-  }.ensuring(_ => {
-    val (it, nextSt, suffix) = decodePrefix(st, bits).get
-    val decodedPrefix = bits.take(bits.size - suffix.size)
-    decodedPrefix ++ suffix == bits && step(st, decodedPrefix) == (Some[List[Boolean]](it), nextSt)
-  })
+  def theoremDecodePrefixEquivalent(st: DecoderState, ot: List[Boolean], suffix: List[Boolean],
+                                    it: List[Boolean], nextSt: DecoderState): Unit = {
+    if step(st, ot)._1.isDefined then
+      lemmaDecodeFieldsPrefixComplete(st.f, st.itMinusOne, st.mtMinusOne, ot, suffix)
+    else if decodePrefix(st, ot ++ suffix) == Some((it, nextSt, suffix)) then {
+      // The bits that decodePrefix decoded are o_t, which Decoder.step then decodes
+      lemmaDecodeFieldsPrefixSound(st.f, st.itMinusOne, st.mtMinusOne, ot ++ suffix)
+      ListUtils.lemmaSplitAtIndexConcatSize(ot, suffix, ot.size)
+      assert((ot ++ suffix).take(ot.size) == ot)
+    }
+  }.ensuring(_ =>
+    (decodePrefix(st, ot ++ suffix) == Some((it, nextSt, suffix))) == (step(st, ot) == (Some[List[Boolean]](it), nextSt))
+  )
 
   /**
-    * What Decoder.step decodes, decodePrefix decodes whatever follows: for every output vector o_t that
-    * Decoder.step decodes and every suffix, decodePrefix on o_t ++ suffix returns the same input vector, the
-    * same state, and the suffix.
+    * decodePacket on an output vector followed by its padding is Decoder.step on the output vector: for every o_t
+    * and every padding of 0 to 7 zeros that brings it to whole bytes, decodePacket on o_t ++ padding returns an
+    * input vector, a state and this padding if and only if Decoder.step on o_t returns this input vector and this
+    * state.
     */
   @ghost @inlineOnce @opaque
-  def theoremDecodePrefixComplete(st: DecoderState, ot: List[Boolean], suffix: List[Boolean]): Unit = {
-    require(step(st, ot)._1.isDefined)
-    requireWitness(theoremDecodePrefixComplete(witnessState, witnessPacket, List(true)))
-    lemmaDecodeFieldsPrefixComplete(st.f, st.itMinusOne, st.mtMinusOne, ot, suffix)
-  }.ensuring(_ => decodePrefix(st, ot ++ suffix) == Some((step(st, ot)._1.get, step(st, ot)._2, suffix)))
-
-  /**
-    * What decodePacket decodes, Decoder.step decodes: the packet is an output vector followed by 0 to 7 zeros,
-    * and Decoder.step on this output vector returns the same input vector and the same state.
-    */
-  @ghost @inlineOnce @opaque
-  def theoremDecodePacketSound(st: DecoderState, packet: List[Boolean]): Unit = {
-    require(isByteAligned(packet))
-    require(decodePacket(st, packet).isDefined)
-    requireWitness({
-      val witnessFacts = lemmaWitness()
-      val aligned = lemmaWitnessAligned()
-      val decodes = theoremDecodePacketComplete(witnessState, witnessPacket, witnessPadding)
-      theoremDecodePacketSound(witnessState, witnessPaddedPacket)
-    })
-    theoremDecodePrefixSound(st, packet)
-  }.ensuring(_ => {
-    val (it, nextSt, padding) = decodePacket(st, packet).get
-    val ot = packet.take(packet.size - padding.size)
-    ot ++ padding == packet && padding.size <= 7 && isAllZero(padding) && step(st, ot) == (Some[List[Boolean]](it), nextSt)
-  })
-
-  /**
-    * What Decoder.step decodes, decodePacket decodes once padded: for every output vector o_t that Decoder.step
-    * decodes and every padding of 0 to 7 zeros that brings it to whole bytes, decodePacket returns the same input
-    * vector, the same state, and the padding.
-    */
-  @ghost @inlineOnce @opaque
-  def theoremDecodePacketComplete(st: DecoderState, ot: List[Boolean], padding: List[Boolean]): Unit = {
-    require(step(st, ot)._1.isDefined)
+  def theoremDecodePacketEquivalent(st: DecoderState, ot: List[Boolean], padding: List[Boolean],
+                                    it: List[Boolean], nextSt: DecoderState): Unit = {
     require(isAllZero(padding) && padding.size <= 7 && isByteAligned(ot ++ padding))
     requireWitness({
       val witnessFacts = lemmaWitness()
-      theoremDecodePacketComplete(witnessState, witnessPacket, witnessPadding)
+      theoremDecodePacketEquivalent(witnessState, witnessPacket, witnessPadding, List(false), witnessState)
     })
-    theoremDecodePrefixComplete(st, ot, padding)
-  }.ensuring(_ => decodePacket(st, ot ++ padding) == Some((step(st, ot)._1.get, step(st, ot)._2, padding)))
+    theoremDecodePrefixEquivalent(st, ot, padding, it, nextSt)
+  }.ensuring(_ =>
+    (decodePacket(st, ot ++ padding) == Some((it, nextSt, padding))) == (step(st, ot) == (Some[List[Boolean]](it), nextSt))
+  )
 
-  /** theoremDecodePacketComplete for the padding of padToByte. */
+  /** theoremDecodePacketEquivalent for the padding of padToByte, when Decoder.step decodes. */
   @ghost @inlineOnce @opaque
-  def theoremDecodePacketOfPadToByte(st: DecoderState, ot: List[Boolean]): Unit = {
+  def lemmaDecodePacketOfPadToByte(st: DecoderState, ot: List[Boolean]): Unit = {
     require(step(st, ot)._1.isDefined)
-    requireWitness(theoremDecodePacketOfPadToByte(witnessState, witnessPacket))
+    requireWitness(lemmaDecodePacketOfPadToByte(witnessState, witnessPacket))
     EncDecUtils.lemmaFillFalseIsAllZero(paddingSize(ot.size))
-    theoremDecodePacketComplete(st, ot, List.fill(paddingSize(ot.size))(false))
+    theoremDecodePacketEquivalent(st, ot, List.fill(paddingSize(ot.size))(false), step(st, ot)._1.get, step(st, ot)._2)
   }.ensuring(_ => decodePacket(st, padToByte(ot)) == Some((step(st, ot)._1.get, step(st, ot)._2, List.fill(paddingSize(ot.size))(false))))
 
   /**
@@ -407,7 +387,7 @@ object Decoder {
     packets match {
       case Nil() => ()
       case Cons(ot, tail) =>
-        theoremDecodePacketOfPadToByte(startState, ot)
+        lemmaDecodePacketOfPadToByte(startState, ot)
         theoremDecodePacketTraceEquivalent(step(startState, ot)._2, tail)
     }
   }.ensuring(_ =>
