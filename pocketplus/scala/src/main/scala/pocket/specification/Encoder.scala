@@ -27,30 +27,38 @@ object Encoder {
     */
   def updateMaskAndBuild(params: EncoderState, it: List[Boolean], pt: Boolean): (List[Boolean], List[Boolean]) = {
     require(params.f == it.size)
-    if (pt == false) {
-      val newBuild: List[Boolean] with newBuild.size == params.f = if params.t > 0 then or(xor(it, params.itMinusOne), params.btMinusOne) else build0(params.f)
-      val newMask: List[Boolean] with newMask.size == params.f = if params.t > 0 then or(xor(it, params.itMinusOne), params.mtMinusOne) else params.m0
-      (newBuild, newMask)
-    } else {
-      val newBuild: List[Boolean] with newBuild.size == params.f = build0(params.f)
-      val newMask: List[Boolean] with newMask.size == params.f = if params.t > 0 then or(xor(it, params.itMinusOne), params.btMinusOne) else params.m0
-      (newBuild, newMask)
-    }: (List[Boolean], List[Boolean])
+    ghostExpr(params.lemmaInvariant())
+    updateVectors(params.f, params.t > 0, params.itMinusOne, params.btMinusOne, params.mtMinusOne, it, pt)
   }.ensuring(res => res._1.size == params.f && res._2.size == params.f)
 
-  /**
-    * Change vector update computation, defined in bluebook section 4.2.3.
-    * 
-    * This is the D_t vector.
-    *
-    * @param params
-    * @param mt
+  /** At t = 0 the previous mask already holds M_0. */
+  def updateVectors(f: BigInt, started: Boolean, previousInput: List[Boolean], previousBuild: List[Boolean],
+                    previousMask: List[Boolean], it: List[Boolean], pt: Boolean): (List[Boolean], List[Boolean]) = {
+    require(f >= 1 && f <= RunLengthEncDec.MAX_F && it.size == f && previousInput.size == f && previousBuild.size == f && previousMask.size == f)
+    if (pt == false) {
+      val newBuild: List[Boolean] with newBuild.size == f = if started then or(xor(it, previousInput), previousBuild) else build0(f)
+      val newMask: List[Boolean] with newMask.size == f = if started then or(xor(it, previousInput), previousMask) else previousMask
+      (newBuild, newMask)
+    } else {
+      val newBuild: List[Boolean] with newBuild.size == f = build0(f)
+      val newMask: List[Boolean] with newMask.size == f = if started then or(xor(it, previousInput), previousBuild) else previousMask
+      (newBuild, newMask)
+    }: (List[Boolean], List[Boolean])
+  }.ensuring(res => res._1.size == f && res._2.size == f)
+
+  /** D_t is zero at startup. Later it marks the positions where the mask changed
+    * since the previous step (blue book section 4.2.3).
     */
+  def changeVector(started: Boolean, previousMask: List[Boolean], mt: List[Boolean]): List[Boolean] = {
+    require(1 <= mt.size && mt.size <= RunLengthEncDec.MAX_F && previousMask.size == mt.size)
+    if started then xor(mt, previousMask) else build0(mt.size)
+  }.ensuring(res => res.size == mt.size)
+
   def updateChangeVector(params: EncoderState, mt: List[Boolean]): List[Boolean] = {
     require(params.f == mt.size)
-    if params.t > 0 then xor(mt, params.mtMinusOne) else build0(params.f)
+    ghostExpr(params.lemmaInvariant())
+    changeVector(params.t > 0, params.mtMinusOne, mt)
   }.ensuring(res => res.size == params.f)
-
 
   /**
     * The user-specified parameters of a trace are valid for Encoder.step at every step: the trace starts at
@@ -153,26 +161,25 @@ object Encoder {
     require(0 <= robustnessT && robustnessT <= MAX_R)
     val (bt, mt) = updateMaskAndBuild(params, it, pt)
     val dvect = updateChangeVector(params, mt)
-    // ht computation
-    // X_T represents all the bit positions that became "unpredictable" during the last R_t + 1 cycles, i.e., if R_t = 0 then X_t = D_t so the changes between t-1 and t, and otherwise, betwee t-R_t and t.
-    ghostExpr({
-      params.lemmaInvariant()
-      assert(params.dts.forall(dv => dv.size == params.f))
-      ListSpecs.contentSubsetPreservesForall(params.dts, params.dts.take(robustnessT), (dv: List[Boolean]) => dv.size == params.f)
-      assert(params.dts.take(robustnessT).forall(dv => dv.size == params.f))
-      assert(dvect.size == params.f)
-      ListSpecs.listAppendValidProp(List(dvect), params.dts.take(robustnessT), (dv: List[Boolean]) => dv.size == params.f)
-      assert((params.dts.take(robustnessT) ++ List(dvect)).forall(dv => dv.size == params.f))
-    })
-    val xt: List[Boolean] with xt.size == params.f = or(params.f, (params.dts.take(robustnessT) ++ List(dvect))).reverse.asInstanceOf[{r: List[Boolean] with r.size == params.f }] // X_t = OR of the last robustnessT D_t's plus the current one; dts may hold more (up to 15) for C_t's benefit, so take only what X_t needs.
-    val yt: List[Boolean] = RunLengthEncDec.bitExtractionFunction(not(mt).reverse, xt)
-    val vt: BigInt = compVt(params, robustnessT)
-    assert(0 <= vt && vt < 16)
     ghostExpr(params.lemmaInvariant())
-    assert(vt + 1 <= params.pts.size + 1 || params.pts.size == params.t)
+    val recent = params.dts.take(robustnessT)
+    ghostExpr(ListSpecs.contentSubsetPreservesForall(params.dts, recent, (dv: List[Boolean]) => dv.size == params.f))
+    val packet = assemblePacket(params.f, it, pt, ft, rt, mt, dvect, recent, compVt(params, robustnessT), params.pts)
+    (packet, bt, mt, dvect)
+  }
+
+  /** Both encoders supply exactly the previous R_t changes available for X_t and the value of V_t. */
+  def assemblePacket(f: BigInt, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean,
+                     mt: List[Boolean], dvect: List[Boolean], recent: List[List[Boolean]],
+                     vt: BigInt, pts: List[Boolean]): List[Boolean] = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F && it.size == f && mt.size == f && dvect.size == f)
+    require(recent.forall(dv => dv.size == f) && 0 <= vt && vt < 16)
+    ghostExpr(ListSpecs.listAppendValidProp(List(dvect), recent, (dv: List[Boolean]) => dv.size == f))
+    val xt = or(f, recent ++ List(dvect)).reverse
+    val yt = RunLengthEncDec.bitExtractionFunction(not(mt).reverse, xt)
     val et: List[Boolean] with et.isEmpty || et.size == 1 = if vt == 0 || isAllZero(xt) then List[Boolean]() else if isAllZero(yt) && vt > 0 && !isAllZero(xt) then List(false) else List(true)
     val kt: List[Boolean] with kt.isEmpty || kt == yt = if vt == 0 || isAllZero(xt) || isAllZero(yt) then List[Boolean]() else yt
-    val ct: List[Boolean] with ct.isEmpty || ct.size == 1 = if kt.isEmpty then List[Boolean]() else if !kt.isEmpty && !params.ptSetMoreThanOnceInHistory(pt, vt + 1) then List(false) else List(true)
+    val ct: List[Boolean] with ct.isEmpty || ct.size == 1 = if kt.isEmpty then List[Boolean]() else if !kt.isEmpty && !EncoderState.ptSetMoreThanOnce(pts, pt, vt + 1) then List(false) else List(true)
     val dt: Boolean = compDt(ft, rt)
     val ht: List[Boolean] = RunLengthEncDec.runLengthEncode(xt) ++ RunLengthEncDec.encodeNBits(vt, 4, RunLengthEncDec.pow2Fast(4)) ++ et ++ kt ++ ct ++ List(dt)
 
@@ -192,14 +199,13 @@ object Encoder {
       else if dt && ct != List(true) then
         RunLengthEncDec.bitExtractionFunction(it, mt)
       else if rt then
-        List(true) ++ RunLengthEncDec.countEncode(params.f) ++ it
+        List(true) ++ RunLengthEncDec.countEncode(f) ++ it
       else if !rt && ft && ct == List(true) then
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
 
-    // final output vector
-    (ht ++ qt ++ ut, bt, mt, dvect)
+    ht ++ qt ++ ut
   }
   // --------------------------------------------------------------- INTERMEDIATE CALCULATIONS SECTION 5.3.2 ---------------------------------------------------------------
 

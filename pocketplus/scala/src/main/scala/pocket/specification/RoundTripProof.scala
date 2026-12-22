@@ -605,6 +605,8 @@ object RoundTripProof {
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
+    assert(params.ptSetMoreThanOnceInHistory(pt, vt + 1) == EncoderState.ptSetMoreThanOnce(params.pts, pt, vt + 1))
+    assert(Encoder.assemblePacket(f, it, pt, ft, rt, mt, dvect, ds, vt, params.pts) == ht ++ qt ++ ut)
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
     val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt

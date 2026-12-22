@@ -32,7 +32,7 @@ case class EncoderState(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boole
     * hold the whole history (pts.size == t). */
   def ptSetMoreThanOnceInHistory(pt: Boolean, historyLength: BigInt): Boolean = {
     require(historyLength >= 1 && (historyLength <= pts.size + 1 || pts.size == t))
-    Cons(pt, pts).take(historyLength).count(b => b == true) > 1
+    EncoderState.ptSetMoreThanOnce(pts, pt, historyLength)
   }
 
   @ghost
@@ -41,6 +41,11 @@ case class EncoderState(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boole
 }
 
 object EncoderState {
+
+  def ptSetMoreThanOnce(pts: List[Boolean], pt: Boolean, historyLength: BigInt): Boolean = {
+    require(historyLength >= 1)
+    Cons(pt, pts).take(historyLength).count(b => b == true) > 1
+  }
 
   def paramsInvariant(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boolean], itMinusOne: List[Boolean], btMinusOne: List[Boolean], mtMinusOne: List[Boolean], dts: List[List[Boolean]]): Boolean = {
     (t >= 0)
