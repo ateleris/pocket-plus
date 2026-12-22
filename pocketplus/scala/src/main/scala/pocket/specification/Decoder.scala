@@ -336,14 +336,8 @@ object Decoder {
   @ghost @inlineOnce @opaque
   def theoremDecodePrefixEquivalent(st: DecoderState, ot: List[Boolean], suffix: List[Boolean],
                                     it: List[Boolean], nextSt: DecoderState): Unit = {
-    if step(st, ot)._1.isDefined then
-      lemmaDecodeFieldsPrefixComplete(st.f, st.itMinusOne, st.mtMinusOne, ot, suffix)
-    else if decodePrefix(st, ot ++ suffix) == Some((it, nextSt, suffix)) then {
-      // The bits that decodePrefix decoded are o_t, which Decoder.step then decodes
-      lemmaDecodeFieldsPrefixSound(st.f, st.itMinusOne, st.mtMinusOne, ot ++ suffix)
-      ListUtils.lemmaSplitAtIndexConcatSize(ot, suffix, ot.size)
-      assert((ot ++ suffix).take(ot.size) == ot)
-    }
+    // The mask is the one of the next state, on both sides
+    theoremDecodeFieldsPrefixEquivalent(st.f, st.itMinusOne, st.mtMinusOne, ot, suffix, it, nextSt.mtMinusOne)
   }.ensuring(_ =>
     (decodePrefix(st, ot ++ suffix) == Some((it, nextSt, suffix))) == (step(st, ot) == (Some[List[Boolean]](it), nextSt))
   )
@@ -428,6 +422,32 @@ object Decoder {
   )
 
   /**
+    * decodeFieldsPrefix on an output vector followed by a suffix is decodeFields on the output vector: for every
+    * o_t and every suffix, decodeFieldsPrefix on o_t ++ suffix returns an input vector, a mask and this suffix if
+    * and only if decodeFields on o_t returns this input vector and this mask.
+    *
+    * Each direction has its lemma below, since the fields are followed from o_t to o_t ++ suffix in one, and
+    * back in the other.
+    */
+  @ghost @inlineOnce @opaque
+  def theoremDecodeFieldsPrefixEquivalent(f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean],
+                                          ot: List[Boolean], suffix: List[Boolean], it: List[Boolean], mt: List[Boolean]): Unit = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
+    if decodeFields(f, itMinusOne, mtMinusOne, ot).isDefined then
+      lemmaDecodeFieldsPrefixComplete(f, itMinusOne, mtMinusOne, ot, suffix)
+    else if decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix) == Some((it, mt, suffix)) then {
+      // The bits that decodeFieldsPrefix parsed are o_t, which decodeFields then parses
+      lemmaDecodeFieldsPrefixSound(f, itMinusOne, mtMinusOne, ot ++ suffix)
+      ListUtils.lemmaSplitAtIndexConcatSize(ot, suffix, ot.size)
+      assert((ot ++ suffix).take(ot.size) == ot)
+    }
+  }.ensuring(_ =>
+    (decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix) == Some((it, mt, suffix)))
+      == (decodeFields(f, itMinusOne, mtMinusOne, ot) == Some((it, mt)))
+  )
+
+  /**
+    * First direction of theoremDecodeFieldsPrefixEquivalent:
     * decodeFieldsPrefix parses an output vector followed by a suffix as decodeFields parses the output vector:
     * no field is cut by the end of the output vector, so every field is parsed the same when the suffix follows.
     */
@@ -486,7 +506,8 @@ object Decoder {
   })
 
   /**
-    * The bits that decodeFieldsPrefix parses are an output vector that decodeFields parses to the same result.
+    * Second direction of theoremDecodeFieldsPrefixEquivalent, for any input, which also gives the postcondition
+    * of decodePrefix: the bits that decodeFieldsPrefix parses are an output vector that decodeFields parses to the same result.
     * The proof rebuilds this output vector from its fields, last one first, so that at each field the rest of the
     * input is the rest of the output vector followed by the suffix.
     */
