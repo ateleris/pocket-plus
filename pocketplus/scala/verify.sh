@@ -18,6 +18,13 @@ JAVA_OPTS="-Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/specification/EncDecUtils.scala\
   ./src/main/scala/pocket/specification/BitVectors.scala\
   ./src/main/scala/pocket/specification/ListUtils.scala\
+  ./src/main/scala/pocket/refinement1/R1EncoderState.scala\
+  ./src/main/scala/pocket/refinement1/R1Encoder.scala\
+  ./src/main/scala/pocket/refinement1/R1EncoderProof.scala\
+  ./src/main/scala/pocket/refinement1/R1DecoderState.scala\
+  ./src/main/scala/pocket/refinement1/R1Decoder.scala\
+  ./src/main/scala/pocket/refinement1/R1DecoderProof.scala\
+  ./src/main/scala/pocket/refinement1/R1RoundTripProof.scala\
   ./src/main/scala/pocket/specification/Encoder.scala\
   ./src/main/scala/pocket/specification/Decoder.scala\
   ./src/main/scala/pocket/specification/RoundTripProof.scala\

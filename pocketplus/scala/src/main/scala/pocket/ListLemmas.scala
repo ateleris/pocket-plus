@@ -1,9 +1,9 @@
 package pocket
 
-import stainless.lang.*
-import stainless.annotation.*
-import stainless.collection.*
-import stainless.lang.StaticChecks.*
+import stainless.lang.{BigInt, decreases}
+import stainless.annotation.{ghost, inlineOnce, opaque}
+import stainless.collection.{Cons, List, ListSpecs, Nil}
+import stainless.lang.StaticChecks.{Ensuring, assert, require}
 
 /** Lemmas about lists, on top of those of the Stainless library (`ListSpecs`). */
 object ListLemmas {
@@ -46,8 +46,53 @@ object ListLemmas {
     ()
   }.ensuring(_ => l.take(i + 1).reverse == Cons(l(i), l.take(i).reverse))
 
+  /** Taking a prefix of length n first does not change a subsequent take(k) when k <= n. */
+  @ghost @inlineOnce @opaque
+  def lemmaTakeSmallerSameAsLargerThenSmaller[A](l: List[A], n: BigInt, k: BigInt): Unit = {
+    require(0 <= k && k <= n)
+    decreases(l)
+    l match {
+      case Cons(_, tail) if k > 0 => lemmaTakeSmallerSameAsLargerThenSmaller(tail, n - 1, k - 1)
+      case _ => ()
+    }
+  }.ensuring(_ => l.take(n).take(k) == l.take(k))
+
+  /** Capping n at any upper bound on the list size leaves take(n) unchanged. */
+  @ghost @inlineOnce @opaque
+  def lemmaTakeCappedAtSizeBound[A](l: List[A], n: BigInt, bound: BigInt): Unit = {
+    require(l.size <= bound)
+    if bound < n then {
+      ListSpecs.appendTakeDrop(l, Nil[A](), bound)
+      ListSpecs.appendTakeDrop(l, Nil[A](), n)
+      ListSpecs.rightUnitAppend(l)
+    }
+  }.ensuring(_ => l.take(if bound < n then bound else n) == l.take(n))
+
+  /** Mapping a prefix gives the same result as taking a prefix of the mapped list. */
+  @ghost @inlineOnce @opaque
+  def lemmaTakeMapCommute[A, B](l: List[A], n: BigInt, f: A => B): Unit = {
+    require(n >= 0)
+    decreases(l)
+    l match {
+      case Cons(_, tail) if n > 0 => lemmaTakeMapCommute(tail, n - 1, f)
+      case _ => ()
+    }
+  }.ensuring(_ => l.take(n).map(f) == l.map(f).take(n))
+
   // --------------------------------------------------------------- DROP AND TAKEWHILE ---------------------------------------------------------------
-  // Moved from the specification, which no longer uses them.
+
+  /** The run satisfying p at offset r has the same length as the run of true values in l.map(p). */
+  @ghost @inlineOnce @opaque
+  def lemmaMapPreservesDropTakeWhileSize[A](l: List[A], r: BigInt, p: A => Boolean): Unit = {
+    require(r >= 0)
+    decreases(l)
+    l match {
+      case Nil() => ()
+      case Cons(h, tail) =>
+        if r > 0 then lemmaMapPreservesDropTakeWhileSize(tail, r - 1, p)
+        else if p(h) then lemmaMapPreservesDropTakeWhileSize(tail, 0, p)
+    }
+  }.ensuring(_ => l.drop(r).takeWhile(p).size == l.map(p).drop(r).takeWhile(b => b).size)
 
   /** `l.drop(n).drop(m) == l.drop(n + m)`, the standard drop-composition fact. */
   @ghost @inlineOnce @opaque
