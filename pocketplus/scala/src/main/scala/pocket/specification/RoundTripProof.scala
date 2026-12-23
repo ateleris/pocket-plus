@@ -354,6 +354,8 @@ object RoundTripProof {
         Nil[Boolean](), afterCt, Nil[Boolean](), afterCt, Nil[Boolean](), afterCt,
         false, afterHt, true, 2, rle, afterQt, afterQt.tail, zero)
     })
+    ListUtils.lemmaSplitAtIndexSize(it)
+    ListUtils.lemmaSplitAtIndexSize(ut)
     if dt then ()
     else if afterHt.head == false then {
       if afterQt.head then () else ()
