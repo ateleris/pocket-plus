@@ -53,7 +53,7 @@ object Decoder {
     * delimiting the packets stays outside the codec. Returns None if `bits` does not start with a well formed
     * output vector for the given state.
     *
-    * The returned suffix is the rest of the input, after the bits that were decoded (postcondition), and
+    * A successful decode consumes at least one bit and returns the remaining suffix (postcondition). Also,
     * decoding o_t followed by a suffix is decoding o_t with Decoder.step (theoremDecodePrefixEquivalent).
     *
     * @param st decoder state before o_t
@@ -70,7 +70,7 @@ object Decoder {
   }.ensuring(res => res match {
     case Some((it, nextSt, suffix)) =>
       nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
-      && suffix.size <= bits.size && bits.take(bits.size - suffix.size) ++ suffix == bits
+      && suffix.size < bits.size && bits.take(bits.size - suffix.size) ++ suffix == bits
     case None() => true
   })
 
@@ -92,7 +92,7 @@ object Decoder {
     }: Option[(List[Boolean], DecoderState, List[Boolean])]
   }.ensuring(res => res match {
     case Some((it, nextSt, suffix)) =>
-      decodePrefix(st, packet) == res && suffix.size <= 7 && isAllZero(suffix)
+      decodePrefix(st, packet) == res && suffix.size < packet.size && suffix.size <= 7 && isAllZero(suffix)
     case None() => true
   })
 
@@ -319,7 +319,7 @@ object Decoder {
       }
     }
   }.ensuring(res => res match {
-    case Some((it, mt, suffix)) => it.size == f && mt.size == f && suffix.size <= ot.size
+    case Some((it, mt, suffix)) => it.size == f && mt.size == f && suffix.size < ot.size
     case None() => true
   })
 
