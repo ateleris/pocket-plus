@@ -28,4 +28,15 @@ object ListUtils {
     }
 
   }.ensuring(_ => (l1 ++ l2).splitAtIndex(index) == (l1, l2))
+
+  /** Splitting inside the first list leaves the second one at the end of the right part. */
+  @ghost @inlineOnce @opaque
+  def lemmaSplitAtIndexAppendLeft[A](l1: List[A], l2: List[A], index: BigInt): Unit = {
+    require(0 <= index && index <= l1.size)
+    decreases(l1)
+    l1 match {
+      case Nil() => ()
+      case Cons(h, tl) => if index > 0 then lemmaSplitAtIndexAppendLeft(tl, l2, index - 1)
+    }
+  }.ensuring(_ => (l1 ++ l2).splitAtIndex(index) == (l1.splitAtIndex(index)._1, l1.splitAtIndex(index)._2 ++ l2))
 }
