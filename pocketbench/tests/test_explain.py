@@ -15,6 +15,7 @@ from pocketbench.explain import (
     STATUS_LOST,
     STATUS_UNDECODABLE,
     build_result,
+    decoder_mismatch,
     diff_bytes,
     diff_decoder,
     parse_frames,
@@ -170,6 +171,31 @@ def test_actual_shorter_than_expected_flags_frame_count():
     text = "\n".join(summary_lines(_result_for(exp, act)))
     assert "frame count  3 -> 2  MISMATCH" in text
     assert "ends early" in text
+
+
+def test_decoder_mismatch_prioritizes_structure_over_frame_differences():
+    exp = _stream([(STATUS_DECODED, b"\xaa")] * 2, 8)
+    assert decoder_mismatch(exp, b"\x01") == "malformed output"
+    assert decoder_mismatch(exp, exp[:1] + exp[-4:]) == "malformed output"
+    rejected = [(STATUS_UNDECODABLE, b"")]
+    assert decoder_mismatch(exp, _stream(rejected, 0)) == "F undetermined"
+    assert decoder_mismatch(exp, _stream(rejected, 9)) == "incorrect nonzero F"
+    assert decoder_mismatch(exp, _stream(rejected, 8)) == "incorrect frame count"
+
+
+@pytest.mark.parametrize(("expected", "actual", "category"), [
+    ((STATUS_DECODED, b"\x80"), (STATUS_UNDECODABLE, b""), "rejected decodable packet"),
+    ((STATUS_UNDECODABLE, b""), (STATUS_DECODED, b"\x80"), "accepted unguaranteed packet"),
+    ((STATUS_LOST, b""), (STATUS_UNDECODABLE, b""), "packet loss disagreement"),
+    ((STATUS_DECODED, b"\x80"), (0x03, b""), "other status mismatch"),
+    ((STATUS_DECODED, b"\x80"), (STATUS_DECODED, b"\x00"), "incorrect decoded payload"),
+    ((STATUS_DECODED, b"\x80"), (STATUS_DECODED, b"\x81"), "incorrect payload padding"),
+])
+def test_decoder_mismatch_uses_only_the_first_divergent_frame(expected, actual, category):
+    same = (STATUS_DECODED, b"\x80")
+    exp = _stream([same, expected, same], 1)
+    act = _stream([same, actual, (STATUS_LOST, b"")], 1)
+    assert decoder_mismatch(exp, act) == category
 
 
 def _result_for(exp, act):

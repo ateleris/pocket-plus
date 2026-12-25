@@ -224,3 +224,75 @@ def test_decoder_failures_name_no_input_rule(tmp_path):
     assert result.reasons == {"decoder_sequence_00000.raw+large_f": "mismatch"}
     assert result.rules == {} and result.by_rule() == []
     assert "input rule" not in log.read_text()
+
+
+def test_phase_counts_and_groups_include_passing_vectors(tmp_path):
+    # Two vectors breaking the same rule. The mock stops at the invalid packet only for 'a'.
+    for name, flag in (("a", 0x88), ("b", 0x08), ("c", 0x08)):
+        _vector(tmp_path, "encoder", name, _raw_config([b"AB", b"CD"], [0x50, flag]))
+        _expected(tmp_path, {f"encoder_output/{name}.124": b"AB"})
+
+    received = b"\x00" + (16).to_bytes(4, "big") + b"AB"
+    _vector(tmp_path, "decoder", "a", b"\x01" + received)
+    _vector(tmp_path, "decoder", "b", received)
+    _vector(tmp_path, "decoder", "c", received)
+    _expected(tmp_path, {
+        "decoder_output/a.raw+large_f": b"\x02\x01" + bytes(4),
+        "decoder_output/b.raw+large_f": b"\x00AB" + (16).to_bytes(4, "big"),
+    })
+
+    log = tmp_path / "log.txt"
+    result = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="both", limit=2,
+                             jobs=2, results_file=log)
+    assert (result.total, result.passed, result.failed) == (4, 2, 2)
+    assert result.phases["encoder"].groups == {"R > 7": conformance.Counts(2, 1)}
+    assert result.phases["decoder"].groups == {
+        "F = 0, packet loss": conformance.Counts(1, 1),
+        "F > 0, no packet loss": conformance.Counts(1, 0),
+    }
+    assert result.decoder_categories == {"b.raw+large_f": "F undetermined"}
+    assert "b.raw+large_f  mismatch; F undetermined" in log.read_text()
+
+    full = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="both", limit=0)
+    assert full.total == 6
+    assert full.decoder_categories["c.raw+large_f"] == "missing reference"
+    assert len(full.decoder_categories) == full.phases["decoder"].failed == 2
+
+
+def test_decoder_execution_failure_keeps_adapter_detail_local(tmp_path):
+    from pocketbench.report import conformance_markdown
+
+    _vector(tmp_path, "decoder", "secret", b"\x00" + (13).to_bytes(4, "big") + b"AB")
+    _expected(tmp_path, {"decoder_output/secret.raw+large_f": b"\x01" + bytes(4)})
+    result = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="decoder")
+    assert result.reasons == {"secret.raw+large_f": "stopped: codec error -9"}
+    summary = conformance_markdown([result], "decoder")
+    assert "| execution failure | 1 | 100.00% |" in summary
+    assert "codec error" not in summary and "secret" not in summary
+    assert "Encoder" not in summary and "Overall" not in summary
+
+
+def test_empty_phase_has_no_rate_or_breakdown(tmp_path):
+    from pocketbench.report import conformance_markdown
+
+    result = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="encoder")
+    summary = conformance_markdown([result], "encoder")
+    assert "| mock | Encoder | 0 | 0 | 0 | — |" in summary
+    assert "<details>" not in summary
+
+
+def test_decoder_distinguishes_execution_errors_from_broken_output(tmp_path, monkeypatch):
+    from pocketbench.records import Container
+
+    _vector(tmp_path, "decoder", "a", b"")
+    _expected(tmp_path, {"decoder_output/a.raw+large_f": (8).to_bytes(4, "big")})
+    prepared = _mock_prepared()
+    for run, category in [
+        (adapter.VerbRun(-9, "", None, None, "truncated"), "execution failure"),
+        (adapter.VerbRun(None, "", None, None), "execution failure"),
+        (adapter.VerbRun(0, "", {}, None, "truncated"), "malformed output"),
+        (adapter.VerbRun(0, "", {}, Container(None)), "malformed output"),
+    ]:
+        monkeypatch.setattr(adapter, "run_verb", lambda *args, **kwargs: run)
+        result = conformance.run(prepared, data_dir=tmp_path, mode="decoder")
+        assert result.decoder_categories == {"a.raw+large_f": category}

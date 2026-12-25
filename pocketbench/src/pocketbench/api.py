@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pocketbench import adapter, conformance, explain as explain_mod, orchestrate, profiling, report
-from pocketbench import encoder_rules
 from pocketbench import sweep as sweep_mod
 from pocketbench import validate as validate_mod
 from pocketbench.benchmark import BenchMetrics, BuildInfo
@@ -458,6 +457,8 @@ class PocketBench:
         """
         if mode not in ("encoder", "decoder", "both"):
             raise ConformanceUnavailable("mode must be encoder, decoder or both")
+        if limit < 0:
+            raise ConformanceUnavailable("limit must be non-negative (0 = all vectors)")
         suite = self.config.conformance_suite
         if suite is None:
             raise ConformanceUnavailable(
@@ -591,8 +592,7 @@ class PocketBench:
                         expected=v.expected_path.read_bytes(),
                         actual=vr.data or b"",
                         reason="" if vr.run.completed else vr.run.reason,
-                        violation=encoder_rules.first_violation(v.input_path.read_bytes())
-                        if v.phase == "encoder" else None,
+                        violation=vr.violation,
                         packets_out=conformance.packets_out(vr),
                     ))
         return ExplainRun(results=results)

@@ -177,7 +177,7 @@ class _CannedConformance:
     def conformance(self, impls, **kwargs):
         from pocketbench import encoder_rules
         from pocketbench.api import ConformanceRun
-        from pocketbench.conformance import ConformanceResult
+        from pocketbench.conformance import ConformanceResult, Counts, PhaseResult
 
         failing = ConformanceResult(
             impl="impl-a", mode="both", total=1200, passed=1197, failed=3,
@@ -185,8 +185,21 @@ class _CannedConformance:
                       "decoder_sequence_00003.raw+large_f"],
             rules={"encoder_sequence_00001.124": "R > 7",
                    "encoder_sequence_00002.124": encoder_rules.NO_RULE},
+            reasons={"decoder_sequence_00003.raw+large_f": "exit 1: private adapter message"},
+            decoder_categories={"decoder_sequence_00003.raw+large_f": "execution failure"},
+            phases={
+                "encoder": PhaseResult(200, 198, {"R > 7": Counts(4, 3),
+                                                  encoder_rules.NO_RULE: Counts(196, 195)}),
+                "decoder": PhaseResult(1000, 999, {"F > 0, packet loss": Counts(1000, 999)}),
+            },
         )
-        clean = ConformanceResult(impl="impl-b", mode="both", total=1200, passed=1200)
+        clean = ConformanceResult(
+            impl="impl-b", mode="both", total=1200, passed=1200,
+            phases={
+                "encoder": PhaseResult(200, 200, {"no input rule": Counts(200, 200)}),
+                "decoder": PhaseResult(1000, 1000, {"F > 0, packet loss": Counts(1000, 1000)}),
+            },
+        )
         return ConformanceRun(results=[failing, clean], mode="both")
 
 
@@ -195,11 +208,19 @@ def test_conformance_appends_counts_but_no_vector_names_to_the_summary(monkeypat
     summary = tmp_path / "summary.md"
     summary.write_text("earlier step\n")
     result = CliRunner().invoke(
-        cli.app, ["conformance", "--mode", "both", "--summary", str(summary)])
+        cli.app, ["conformance", "--mode", "both", "--summary", str(summary)],
+        env={"COLUMNS": "120"})
     assert result.exit_code == 0, result.output
     text = summary.read_text()
     assert text.startswith("earlier step\n### Conformance (both)\n")
-    assert "| impl-a | 1,200 | 1,197 | 3 |" in text
-    assert "| impl-b | 1,200 | 1,200 | 0 |" in text
-    assert "impl-a encoder failures by input rule: 1 R > 7, 1 no input rule" in text
-    assert "sequence_0000" not in text
+    assert "| impl-a | Encoder | 200 | 198 | 2 | 99.00% |" in text
+    assert "| impl-a | Decoder | 1,000 | 999 | 1 | 99.90% |" in text
+    assert "| impl-a | Overall | 1,200 | 1,197 | 3 | 99.75% |" in text
+    assert "| impl-b | Overall | 1,200 | 1,200 | 0 | 100.00% |" in text
+    assert text.count("<details>") == text.count("</details>") == 4
+    assert "| R > 7 | 4 | 3 | 1 | 75.00% | 50.00% |" in text
+    assert "| execution failure | 1 | 100.00% |" in text
+    assert "| F > 0, packet loss | 1,000 | 999 | 1 | 99.90% |" in text
+    for output in (text, _plain(result.output)):
+        assert "execution failure" in output and "99.75%" in output
+        assert "private adapter message" not in output and "sequence_0000" not in output

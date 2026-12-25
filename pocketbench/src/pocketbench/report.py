@@ -18,7 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from pocketbench.benchmark import MIN_BUDGET_ITERATIONS, BenchMetrics, BuildInfo
-from pocketbench.conformance import ConformanceResult, rule_summary
+from pocketbench.conformance import ConformanceResult, Counts
 from pocketbench.validate import ValidationResult
 
 _OPERATIONS = ("compress", "decompress")
@@ -473,15 +473,93 @@ def validation_markdown(results: list[ValidationResult]) -> str:
     return "\n".join(lines) + "\n"
 
 
+_COUNT_COLUMNS = ("Total", "Passed", "Failed", "Pass rate")
+_CONFORMANCE_COLUMNS = ("Implementation", "Phase", *_COUNT_COLUMNS)
+
+
+def _percent(n: int, total: int) -> str:
+    if not total:
+        return "—"
+    rate = n / total
+    # One failure among 24,900 vectors would otherwise round to 100.00%.
+    if 0 < n < total and round(rate * 100, 2) in (0, 100):
+        return f"{rate:.3%}"
+    return f"{rate:.2%}"
+
+
+def _count_cells(counts: Counts | ConformanceResult) -> tuple[str, ...]:
+    return (f"{counts.total:,}", f"{counts.passed:,}", f"{counts.failed:,}",
+            _percent(counts.passed, counts.total))
+
+
+def _conformance_rows(results: list[ConformanceResult]) -> list[tuple[str, ...]]:
+    rows = []
+    for result in results:
+        for phase, stats in result.phases.items():
+            rows.append((result.impl, phase.title(), *_count_cells(stats)))
+        if result.mode == "both" or not result.phases:
+            label = "Overall" if result.mode == "both" else result.mode.title()
+            rows.append((result.impl, label, *_count_cells(result)))
+    return rows
+
+
+def _phase_tables(result: ConformanceResult, phase: str):
+    """Only aggregate by fixed labels. Adapter messages and vector names are local."""
+    stats = result.phases[phase]
+    groups = sorted(stats.groups.items(), key=lambda item: (-item[1].failed, item[0]))
+    if phase == "encoder":
+        yield ("First broken rule", *_COUNT_COLUMNS, "% of failures"), [
+            (rule, *_count_cells(counts), _percent(counts.failed, stats.failed))
+            for rule, counts in groups
+        ]
+    else:
+        if stats.failed:
+            categories = Counter(result.decoder_categories.values())
+            yield ("Primary decoder failure", "Failed", "% of failures"), [
+                (label, f"{n:,}", _percent(n, stats.failed))
+                for label, n in categories.most_common()
+            ]
+        yield ("Reference F and input loss", *_COUNT_COLUMNS), [
+            (group, *_count_cells(counts)) for group, counts in groups
+        ]
+
+
+def conformance_tables(results: list[ConformanceResult], mode: str) -> list[Table]:
+    """Console overview and the same breakdowns as the job summary."""
+    def table(title, columns, rows, labels=1):
+        t = Table(title=title, header_style="bold")
+        for i, column in enumerate(columns):
+            t.add_column(column, justify="left" if i < labels else "right")
+        for row in rows:
+            t.add_row(*row)
+        return t
+
+    tables = [table(f"Conformance ({mode})", _CONFORMANCE_COLUMNS,
+                    _conformance_rows(results), labels=2)]
+    for result in results:
+        for phase, stats in result.phases.items():
+            if stats.total:
+                for columns, rows in _phase_tables(result, phase):
+                    tables.append(table(f"{result.impl} · {phase.title()}", columns, rows))
+    return tables
+
+
 def conformance_markdown(results: list[ConformanceResult], mode: str) -> str:
-    """Per-impl conformance counts for a CI job summary; vector names stay in the local log."""
-    lines = [
-        f"### Conformance ({mode})",
-        "",
-        "| Implementation | Total | Passed | Failed |",
-        "|---|--:|--:|--:|",
-        *(f"| {r.impl} | {r.total:,} | {r.passed:,} | {r.failed:,} |" for r in results),
-    ]
-    rules = [f"- {r.impl} encoder failures by input rule: {rule_summary(r)}"
-             for r in results if r.rules]
-    return "\n".join(lines + ([""] + rules if rules else [])) + "\n"
+    """Per-phase totals and one expandable section per nonempty phase and implementation."""
+    def table(columns, rows, labels=1):
+        lines = ["| " + " | ".join(columns) + " |",
+                 "|---" * labels + "|--:" * (len(columns) - labels) + "|"]
+        lines.extend("| " + " | ".join(map(_md_cell, row)) + " |" for row in rows)
+        return lines
+
+    lines = [f"### Conformance ({mode})", "",
+             *table(_CONFORMANCE_COLUMNS, _conformance_rows(results), labels=2), ""]
+    for result in results:
+        for phase, stats in result.phases.items():
+            if not stats.total:
+                continue
+            lines.extend(["<details>", f"<summary>{result.impl} · {phase.title()}</summary>", ""])
+            for columns, rows in _phase_tables(result, phase):
+                lines.extend([*table(columns, rows), ""])
+            lines.extend(["</details>", ""])
+    return "\n".join(lines) + "\n"
