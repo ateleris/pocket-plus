@@ -15,6 +15,7 @@ lazy val root = (project in file("."))
     Compile / unmanagedSourceDirectories := Seq(
       baseDirectory.value / "src",
       baseDirectory.value / ".." / "common" / "scala",
+      file(pocketplusSource) / "scala" / "src" / "main" / "scala" / "pocket" / "format",
       file(pocketplusSource) / "scala" / "src" / "main" / "scala" / "pocket" / "specification",
     ),
     Compile / unmanagedResourceDirectories := Seq.empty,

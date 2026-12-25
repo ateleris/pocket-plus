@@ -3,6 +3,7 @@
 package pocketplusscala
 
 import pocketbench.adapter.{Codec, Decoded, HookError, Plumbing, Record}
+import pocket.format.PackedBits
 import pocket.specification.{Decoder, DecoderState, Encoder, EncoderState, RunLengthEncDec}
 import pocket.specification.EncoderState.build0
 import stainless.collection.{Cons, List as SList, Nil as SNil}
@@ -17,23 +18,13 @@ object Adapter extends Codec {
     "functional specification (List[Boolean], BigInt), far slower than the codecs, so for " +
       "validation, not timing; packets up to 65535 bits; input that fails EncoderState.paramsInvariant " +
       "(F in 1..65535) or Encoder.paramsTraceValid (R <= 7, f_t = r_t = 1 while t <= R_t) is not " +
-      "representable; " +
+      "representable; the initial mask and input fields must have zero padding; " +
       "no packet-loss handling and no decoding with F unknown (every packet reports failed)"
 
   private val MaxF: Long = RunLengthEncDec.MAX_F.toLong
 
-  private def stride(f: Long): Int = ((f + 7) / 8).toInt
-
-  /** Bit i is bit 7 - i % 8 of byte i / 8, as in the record container. */
-  private def toBits(bytes: Array[Byte], n: Long): SList[Boolean] = {
-    var l: SList[Boolean] = SNil()
-    var i = n - 1
-    while (i >= 0) {
-      l = Cons(((bytes((i >> 3).toInt) >> (7 - (i & 7).toInt)) & 1) == 1, l)
-      i -= 1
-    }
-    l
-  }
+  private def inputField(bytes: Array[Byte], f: Long): SList[Boolean] =
+    PackedBits.readField(bytes, f).getOrElse(throw HookError.notRepresentable)
 
   private def toBytes(bits: SList[Boolean]): (Array[Byte], Long) = {
     val out = scala.collection.mutable.ArrayBuffer.empty[Byte]
@@ -51,8 +42,8 @@ object Adapter extends Codec {
   }
 
   def encCreate(f: Option[Long], mask: Option[Record]): Enc = (f, mask) match {
-    case (Some(fv), Some(m)) if m.data.length == stride(fv) =>
-      val m0 = toBits(m.data, fv)
+    case (Some(fv), Some(m)) =>
+      val m0 = inputField(m.data, fv)
       val b0 = build0(fv)
       if (!EncoderState.paramsInvariant(0, fv, m0, SNil(), b0, b0, m0, SNil()))
         throw HookError.notRepresentable
@@ -65,12 +56,11 @@ object Adapter extends Codec {
     val ft = (flag & 0x40) != 0
     val pt = (flag & 0x20) != 0
     val rt = (flag & 0x10) != 0
-    if (field.length != stride(state.f) ||
-        !Encoder.paramsTraceValid(state.params.t, Cons(ft, SNil()), Cons(rt, SNil()),
-          Cons(BigInt(robustness), SNil())))
+    if (!Encoder.paramsTraceValid(state.params.t, Cons(ft, SNil()), Cons(rt, SNil()),
+        Cons(BigInt(robustness), SNil())))
       throw HookError.notRepresentable
     val (packet, next) =
-      Encoder.step(state.params, toBits(field, state.f), pt, ft, rt, BigInt(robustness))
+      Encoder.step(state.params, inputField(field, state.f), pt, ft, rt, BigInt(robustness))
     state.params = next
     toBytes(packet)
   }
@@ -84,7 +74,7 @@ object Adapter extends Codec {
     state.state match {
       case None => Decoded.Failed
       case Some(st) =>
-        Decoder.step(st, toBits(data, availBits)) match {
+        Decoder.step(st, PackedBits.toBits(data, availBits)) match {
           case (SSome(it), next) =>
             state.state = Some(next)
             val (bytes, bits) = toBytes(it)
