@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from pocketbench import adapter, encoder_rules, records
+from pocketbench import adapter, encoder_rules, explain, records
 from pocketbench.adapter import VerbRun
 from pocketbench.orchestrate import Prepared
 
@@ -42,6 +42,28 @@ _CODEC_PATH = {
 
 
 @dataclass
+class Counts:
+    total: int = 0
+    passed: int = 0
+
+    @property
+    def failed(self) -> int:
+        return self.total - self.passed
+
+
+@dataclass
+class PhaseResult(Counts):
+    """Each vector belongs to one group, regardless of whether it passed."""
+
+    groups: dict[str, Counts] = field(default_factory=dict)
+
+    def record(self, group: str, passed: bool) -> None:
+        for counts in (self, self.groups.setdefault(group, Counts())):
+            counts.total += 1
+            counts.passed += int(passed)
+
+
+@dataclass
 class ConformanceResult:
     impl: str
     mode: str
@@ -55,6 +77,9 @@ class ConformanceResult:
     # The input rule each failing encoder vector breaks, encoder_rules.NO_RULE when it breaks none.
     rules: dict[str, str] = field(default_factory=dict)
     results_file: Path | None = None
+    phases: dict[str, PhaseResult] = field(default_factory=dict)
+    # One fixed category per failed decoder vector. Raw adapter errors stay in reasons.
+    decoder_categories: dict[str, str] = field(default_factory=dict)
 
     def by_rule(self) -> list[tuple[str, int]]:
         """Encoder failure counts per broken input rule, most frequent first, then those breaking
@@ -77,6 +102,8 @@ class VectorRun:
 
     run: VerbRun
     data: bytes | None  # the output in the suite's format; None when nothing usable was written
+    violation: encoder_rules.Violation | None = None
+    packet_loss: bool = False
 
 
 def run_vector(
@@ -89,9 +116,15 @@ def run_vector(
     """
     reframe, convert, verb = _CODEC_PATH[phase]
     inp, out = workdir / "vector.rec", workdir / "output.rec"
-    inp.write_bytes(records.encode(reframe(input_file.read_bytes())))
+    raw = input_file.read_bytes()
+    container = reframe(raw)
+    inp.write_bytes(records.encode(container))
     run = adapter.run_verb(p.adapter, verb, inp, out, timeout=timeout)
-    return VectorRun(run, convert(run.output) if run.output is not None else None)
+    return VectorRun(
+        run, convert(run.output) if run.output is not None else None,
+        violation=encoder_rules.first_violation(raw) if phase == "encoder" else None,
+        packet_loss=phase == "decoder" and any(r.kind & 1 for r in container.records),
+    )
 
 
 def run(
@@ -110,47 +143,52 @@ def run(
     Vectors run ``jobs`` at a time (default: one per CPU), each in its own adapter process and
     working directory, so the result does not depend on ``jobs``.
     """
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be non-negative (0 = all vectors)")
     phases = ("encoder", "decoder") if mode == "both" else (mode,)
     result = ConformanceResult(impl=p.name, mode=mode, results_file=results_file)
     with tempfile.TemporaryDirectory() as tmp, \
             ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 1) as pool:
         for phase in phases:
+            stats = result.phases[phase] = PhaseResult()
             in_subdir, in_suffix, out_subdir, out_suffix = _PHASES[phase]
             inputs = sorted((data_dir / in_subdir).glob(f"*{in_suffix}"))
-            if limit is not None:
+            if limit:
                 inputs = inputs[:limit]
 
             def check(input_file: Path, phase=phase, in_suffix=in_suffix, out_suffix=out_suffix,
-                      out_subdir=out_subdir) -> tuple[str, Failure | None]:
+                      out_subdir=out_subdir) -> tuple[str, VectorResult]:
                 out_name = input_file.name[: -len(in_suffix)] + out_suffix
                 workdir = Path(tempfile.mkdtemp(dir=tmp))
                 try:
-                    return out_name, _failure(p, phase, input_file, workdir,
-                                              data_dir / out_subdir / out_name, timeout)
+                    return out_name, _check_vector(p, phase, input_file, workdir,
+                                                   data_dir / out_subdir / out_name, timeout)
                 finally:
                     shutil.rmtree(workdir, ignore_errors=True)
 
-            for i, (out_name, failure) in enumerate(pool.map(check, inputs), 1):
-                result.total += 1
-                if failure is None:
-                    result.passed += 1
-                else:
-                    result.failed += 1
-                    result.reasons[out_name] = failure.reason
+            for i, (out_name, outcome) in enumerate(pool.map(check, inputs), 1):
+                stats.record(outcome.group, outcome.reason is None)
+                if outcome.reason is not None:
+                    result.reasons[out_name] = outcome.reason
                     if phase == "encoder":
-                        result.rules[out_name] = (
-                            failure.violation.rule if failure.violation else encoder_rules.NO_RULE)
+                        result.rules[out_name] = outcome.group
+                    else:
+                        result.decoder_categories[out_name] = outcome.category
                 if on_progress and i % 1000 == 0:
                     on_progress(phase, i, len(inputs))
+            result.total += stats.total
+            result.passed += stats.passed
+            result.failed += stats.failed
     result.failures = sorted(result.reasons)
     _write_log(result)
     return result
 
 
 @dataclass(frozen=True)
-class Failure:
-    reason: str
-    violation: encoder_rules.Violation | None = None
+class VectorResult:
+    group: str  # based on the input and reference alone, independent of the adapter
+    reason: str | None = None  # None on a byte-for-byte match
+    category: str = ""  # decoder failures only
 
 
 def packets_out(vr: VectorRun) -> int | None:
@@ -158,24 +196,51 @@ def packets_out(vr: VectorRun) -> int | None:
     return len(vr.run.output.records) if vr.run.output is not None else None
 
 
-def _failure(
+def _decoder_group(reference: bytes, packet_loss: bool) -> str:
+    f = explain.trailer_f(reference)
+    if f is None:
+        return "missing F trailer"
+    width = "F > 0" if f else "F = 0"
+    return f"{width}, " + ("packet loss" if packet_loss else "no packet loss")
+
+
+def _decoder_failure(vr: VectorRun, reference: bytes) -> str:
+    if vr.run.returncode != 0:
+        return "execution failure"
+    # A missing container header would otherwise be converted to a zero F trailer.
+    if vr.run.output_error or (vr.run.output is not None and vr.run.output.f is None):
+        return "malformed output"
+    if vr.data is None or vr.run.reason != "ok":
+        return "execution failure"
+    return explain.decoder_mismatch(reference, vr.data)
+
+
+def _check_vector(
     p: Prepared, phase: str, input_file: Path, workdir: Path,
     expected: Path, timeout: int,
-) -> Failure | None:
-    """Why the vector failed, or None when its output equals the suite's expected output."""
+) -> VectorResult:
+    """Classify without re-running the adapter or retaining the vector's bytes."""
     if not expected.is_file():
-        return Failure("no expected output")
+        if phase == "encoder":
+            violation = encoder_rules.first_violation(input_file.read_bytes())
+            return VectorResult(violation.rule if violation else encoder_rules.NO_RULE,
+                                "no expected output")
+        return VectorResult("missing reference", "no expected output", "missing reference")
     vr = run_vector(p, phase, input_file, workdir, timeout)
-    if vr.data is not None and vr.data == expected.read_bytes():
-        return None
+    reference = expected.read_bytes()
+    if phase == "encoder":
+        group = vr.violation.rule if vr.violation else encoder_rules.NO_RULE
+    else:
+        group = _decoder_group(reference, vr.packet_loss)
+    if vr.data == reference:
+        return VectorResult(group)
     reason = "mismatch" if vr.run.reason == "ok" else vr.run.reason
-    if phase != "encoder":
-        return Failure(reason)
-    violation = encoder_rules.first_violation(input_file.read_bytes())
-    if violation is None:
-        return Failure(reason)
-    did = encoder_rules.outcome(violation, packets_out(vr))
-    return Failure(f"{reason}; {violation}" + (f", {did}" if did else ""), violation)
+    if phase == "decoder":
+        return VectorResult(group, reason, _decoder_failure(vr, reference))
+    if vr.violation:
+        did = encoder_rules.outcome(vr.violation, packets_out(vr))
+        reason += f"; {vr.violation}" + (f", {did}" if did else "")
+    return VectorResult(group, reason)
 
 
 def _write_log(result: ConformanceResult) -> None:
@@ -186,8 +251,12 @@ def _write_log(result: ConformanceResult) -> None:
     lines = [
         f"# Conformance: {result.impl} ({result.mode})",
         f"# {result.passed} passed, {result.failed} failed of {result.total}",
+        *(f"# {phase}: {stats.passed} passed, {stats.failed} failed of {stats.total}"
+          for phase, stats in result.phases.items()),
         *([f"# encoder failures by input rule: {rule_summary(result)}"] if result.rules else []),
         "",
-        *(f"{name}  {result.reasons[name]}" for name in result.failures),
     ]
+    for name in result.failures:
+        category = result.decoder_categories.get(name)
+        lines.append(f"{name}  {result.reasons[name]}" + (f"; {category}" if category else ""))
     result.results_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
