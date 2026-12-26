@@ -65,7 +65,8 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f);
 PP_API void            pp_decompressor_free(PPDecompressor* d);
 /* Decodes the output vector at the front of packet, of (packet_bits + 7) / 8 bytes, and writes I_t
    into out. Returns the number of bits consumed, or a negative error code with the state unchanged.
-   The caller checks the bits left over: padding on the packet path, the next vector in a file. */
+   This prefix operation accepts any trailing bits. Packet decoding must validate padding before
+   updating the state. */
 PP_API int32_t         pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                                      uint8_t* out);
 

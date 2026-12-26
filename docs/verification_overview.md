@@ -41,8 +41,12 @@ The `pocket.specification` package defines the reference version (V0).
   - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L159)
     builds oₜ = hₜ ‖ qₜ ‖ uₜ and follows the blue book (sections 4 and 5.3) closely.
 - Decoder: [`Decoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L20)
-  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
-    mirrors `outputVector`: it reads oₜ field by field and returns `None` on a malformed packet.
+  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L136)
+    reads exactly one oₜ and rejects trailing bits.
+  - [`Decoder.decodePrefix`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
+    reads one oₜ and returns the remaining bits.
+  - [`Decoder.decodePacket`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L87)
+    accepts a byte-aligned packet only if the remaining bits are 0 to 7 zeros.
 
 **Main theorems** (in `object RoundTripProof`)
 
@@ -52,14 +56,14 @@ The `pocket.specification` package defines the reference version (V0).
   after one step, the decoder state equals `decoderView` of the next encoder state.
 
 Both are proved through
-[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L565),
+[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L567),
 which relies on these lemmas:
 
-- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L518):
+- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L520):
   Mₜ can be recovered from hₜ.
-- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L552):
+- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L554):
   the bits outside the mask are unchanged since Iₜ₋₁.
-- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L404):
+- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L406):
   each field of the packet is decoded in turn.
 
 **Invertibility of the sub-functions**
@@ -103,8 +107,9 @@ It adds that count to Rₜ to obtain Vₜ.
 
 [`R1DecoderState.compact`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderState.scala#L14)
 copies `f`, `itMinusOne` and `mtMinusOne` from `DecoderState` and drops `t`.
-The shared [packet parser](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L68)
-never reads the clock. These three fields also form the
+Both decoders call [`Decoder.decodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L141),
+which accepts the result of [`Decoder.decodeFieldsPrefix`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L156)
+only for an empty suffix. Neither function reads the clock. These three fields also form the
 [`decoderView`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderState.scala#L17)
 of an R1 encoder state.
 
