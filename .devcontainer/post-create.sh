@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../pocketplus"
 
+# The volumes of gh's login and the shell history, should they come up root-owned.
+sudo chown "$(id -u):$(id -g)" ~/.config/gh ~/.shell-history
+
 # Python venv + test dependencies (python/env is git-ignored).
 if [ ! -d python/env ]; then
     python3 -m venv python/env

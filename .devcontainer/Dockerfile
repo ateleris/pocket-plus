@@ -39,3 +39,19 @@ RUN arch="$(dpkg --print-architecture)" \
     && COURSIER_CACHE=/opt/coursier/cache COURSIER_ARCHIVE_CACHE=/opt/coursier/arc \
        cs install --install-dir /usr/local/bin sbt scala scalac \
     && chmod -R a+rX /opt/coursier
+
+# gh's login and the shell history, in volumes that a rebuild keeps (see
+# devcontainer.json). The directories are made here, owned by vscode, so that
+# fresh named volumes mounted over them inherit that owner.
+# Bash writes each command to the history as it runs, not when it exits: the
+# shells of a stopped container do not exit. HISTFILE is not exported: a nested
+# bash, such as a tmux window, would inherit it, and the HISTFILESIZE=2000 at
+# the top of .bashrc would then cut the kept history to 2000 lines.
+RUN mkdir -p /home/vscode/.config/gh /home/vscode/.shell-history \
+    && chown -R vscode:vscode /home/vscode/.config /home/vscode/.shell-history \
+    && printf '%s\n' \
+        '' \
+        '# The history in a volume that a rebuild keeps (see .devcontainer/Dockerfile).' \
+        'HISTFILE=/home/vscode/.shell-history/bash_history HISTSIZE=100000 HISTFILESIZE=100000' \
+        'PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"' \
+        >> /home/vscode/.bashrc

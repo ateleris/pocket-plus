@@ -26,14 +26,25 @@
             "version": "25.0.4.1+1-tem",
             "jdkDistro": "tem"
         },
+        // Node.js, the latest LTS, for Claude Code: without it, the claude-code
+        // feature installs Node.js 18, which is past its end of life.
+        "ghcr.io/devcontainers/features/node:1": {
+            "version": "lts"
+        },
         "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
     },
     // Share the host's Claude config (including login credentials) with the
     // container. CLAUDE_CONFIG_DIR keeps everything Claude writes (state,
     // history, credentials) inside that one mounted directory.
+    //
+    // gh's login and the shell history live in named volumes, so that a rebuild
+    // keeps them: `gh auth login` once. The Dockerfile makes their directories
+    // and points bash at the history's.
     "mounts": [
-        "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"
+        "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",
+        "source=pocket-plus-gh-config,target=/home/vscode/.config/gh,type=volume",
+        "source=pocket-plus-shell-history,target=/home/vscode/.shell-history,type=volume"
     ],
     "containerEnv": {
         "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
