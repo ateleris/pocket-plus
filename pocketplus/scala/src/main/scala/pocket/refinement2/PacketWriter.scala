@@ -233,12 +233,16 @@ object PacketWriter {
       compareIntPreservedByToBigInt(vt, 15)
       assert(pow2Fast(4) == 16)
       unfold(prefix(out, 0))
+      assert(prefix(out, 0) == Nil[Boolean]())
     }
     @ghost val encodedX = runLengthEncode(x.toList.reverse)
     @ghost val encodedV = encodeNBits(BigInt(vt), 4, pow2Fast(4))
     val pos = writeRunLengthReversed(x, out, 0)
     ghostExpr {
-      check(emitted(out, pos, encodedX))
+      if pos >= 0 then {
+        assert(prefix(out, pos) == encodedX)
+        check(BigInt(pos) == encodedX.size)
+      }
       assert(pow2(BigInt(4)) == pow2Fast(4))
       assert(encodedV.size == 4)
     }
