@@ -76,6 +76,22 @@ object EntryPoints {
     }
   }
 
+  /** The largest size in bits of an output vector o_t: 9.5 * F + 44 for F = MAX_F (green book table 5-1). */
+  val MAX_PACKET_BITS: BigInt = 622627
+
+  /**
+    * TRUSTED, @extern. Reads an output vector o_t from the bytes received for it, most significant bit first,
+    * given the length in bits that was received with it. The bits after this length are ignored.
+    *
+    * @return the bits, or None if the length is not in 1..MAX_PACKET_BITS or there are fewer bytes than it
+    *         needs. The decoding of a stream then stops (yellow book).
+    */
+  @extern
+  def readPacket(bytes: Array[Byte], declaredBits: Long): Option[List[Boolean]] = {
+    if (declaredBits < 1 || declaredBits > MAX_PACKET_BITS.toLong || declaredBits > bytes.length * 8L) None()
+    else Some(toBits(bytes, declaredBits))
+  }
+
   /** TRUSTED, @extern. The first n bits of the bytes, most significant bit first. */
   @extern
   def toBits(bytes: Array[Byte], n: Long): List[Boolean] = {
