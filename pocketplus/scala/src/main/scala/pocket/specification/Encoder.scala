@@ -114,6 +114,11 @@ object Encoder {
     require(params.f == it.size)
     require(0 <= robustnessT && robustnessT <= MAX_R)
     require(params.t > robustnessT || (ft && rt)) // bluebook 3.3.2 c) and d)
+    // The initial state (t = 0) with R_t = 1: the preconditions and the invariant of the state are
+    // satisfiable when t < R_t (issue #15).
+    requireWitness(step(
+      EncoderState(t = 0, f = 1, m0 = List(false), pts = Nil[Boolean](), itMinusOne = List(false), btMinusOne = List(false), mtMinusOne = List(false), dts = Nil[List[Boolean]]()),
+      List(false), false, true, true, 1))
     val (packet, bt, mt, dvect) = outputVector(params, it, pt, ft, rt, robustnessT)
     val tNext = params.t + 1
     val consDts = Cons(dvect, params.dts)
