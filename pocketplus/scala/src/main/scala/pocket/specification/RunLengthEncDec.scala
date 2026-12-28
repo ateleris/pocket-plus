@@ -28,7 +28,7 @@ object RunLengthEncDec {
     */
   def bitExtractionFunction(a: List[Boolean], b: List[Boolean]): List[Boolean] = {
     require(a.size == b.size)
-    bitExtractionMsbFirst(a, b).reverse
+    ListUtils.reverse(bitExtractionMsbFirst(a, b))
   }.ensuring(res => true)
 
   /** Bits of a at the indexes where b is one, scanning from the MSB, in scan order
@@ -54,7 +54,7 @@ object RunLengthEncDec {
     */
   def bitInsertionFunction(base: List[Boolean], b: List[Boolean], bits: List[Boolean]): List[Boolean] = {
     require(base.size == b.size && bits.size == hammingWeight(b))
-    bitInsertionMsbFirst(base, b, bits.reverse)
+    bitInsertionMsbFirst(base, b, ListUtils.reverse(bits))
   }.ensuring(res => res.size == b.size)
 
   /** Inverse of bitExtractionMsbFirst: writes `bits` in scan order at the indexes where b is one, scanning from the MSB. */
