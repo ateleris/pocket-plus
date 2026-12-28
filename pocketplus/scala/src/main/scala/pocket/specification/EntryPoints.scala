@@ -115,7 +115,7 @@ object EntryPoints {
 
   /**
     * TRUSTED (no specification is proven on it). Decodes a first output vector without knowing F: reads F from
-    * the vector (readOutputVectorLength), creates a decoder state for this F and decodes the vector with Decoder.step.
+    * the vector (readInputVectorLength), creates a decoder state for this F and decodes the vector with Decoder.step.
     *
     * Only an output vector with f_t = 1 and r_t = 1 is accepted, since it carries F, the whole mask M_t and the
     * whole input I_t: the result does not depend on the made-up content of the created state (I_{t-1} and
@@ -126,7 +126,7 @@ object EntryPoints {
     * @return (I_t, state for the next step), or None if o_t does not give F or does not decode
     */
   def decodeDiscoverF(ot: List[Boolean]): Option[(List[Boolean], DecoderState)] = {
-    readOutputVectorLength(ot) match {
+    readInputVectorLength(ot) match {
       case Some((f, true)) =>
         Decoder.step(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), ot) match {
           case (Some(it), nextSt) => Some((it, nextSt))
@@ -146,7 +146,7 @@ object EntryPoints {
     * @return (F, f_t), or None if o_t has r_t = 0 (then d_t = 1, or the flag of u_t is 0) or is not well formed
     *         up to COUNT(F)
     */
-  def readOutputVectorLength(ot: List[Boolean]): Option[(BigInt, Boolean)] = {
+  def readInputVectorLength(ot: List[Boolean]): Option[(BigInt, Boolean)] = {
     skipRunLengthEncodedBlock(ot) match {
       case None() => None()
       case Some((xtOnes, afterXt)) =>
@@ -173,8 +173,12 @@ object EntryPoints {
                   else Some(afterFt)
                 afterQt match {
                   case Some(Cons(true, countAndRest)) if !countAndRest.isEmpty => // r_t = 1
-                    val (count, _) = RunLengthEncDec.countDecodePrefix(countAndRest)
-                    if 1 <= count && count <= RunLengthEncDec.MAX_F then Some((count, ft)) else None()
+                    // countDecodePrefix decodes the bits that are there: check first that none is missing
+                    if RunLengthEncDec.countDecodeSize(countAndRest) > countAndRest.size then None()
+                    else {
+                      val (count, _) = RunLengthEncDec.countDecodePrefix(countAndRest)
+                      if 1 <= count && count <= RunLengthEncDec.MAX_F then Some((count, ft)) else None()
+                    }
                   case _ => None()
                 }
               case _ => None()

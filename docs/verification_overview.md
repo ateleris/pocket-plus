@@ -153,6 +153,6 @@ From `pocketplus/scala/`:
 - `sbt "runMain pocket.test.RoundTripTest"` round-trips randomized packet sequences through
   `Encoder.step` and `Decoder.step`, and checks that malformed packets are rejected.
 - `sbt "runMain pocket.test.SpecTest"` checks the encoder against hand-written cases and the
-  differential test vectors.
+  differential test vectors, and `EntryPoints.readInputVectorLength` on a truncated packet.
 
 See [`pocketplus/scala/README.md`](../pocketplus/scala/README.md) for the setup and the other tests.

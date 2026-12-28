@@ -17,7 +17,8 @@ sbt "runMain pocket.test.SpecTest"
 ```
 
 Checks `Encoder` (in `specification/Encoder.scala`) against hand-written cases and the
-differential test vectors in `src/test/res/test-vectors/differential/cases.json`.
+differential test vectors in `src/test/res/test-vectors/differential/cases.json`, and
+`EntryPoints.readInputVectorLength` on a truncated packet.
 
 ```bash
 sbt "runMain pocket.test.CrossCheckTest"
