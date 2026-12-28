@@ -115,7 +115,7 @@ object RunLengthReader {
       unfold(expected(bits, BigInt(n), BigInt(pos), suffix))
     }
     @ghost val result = expected(bits, BigInt(n), BigInt(pos), suffix)
-    if packet.size - pos < 2 then {
+    if pos > packet.size - 2 then {
       ghostExpr(check(result._1 == -1))
       Errors.ErrMalformed
     } else {

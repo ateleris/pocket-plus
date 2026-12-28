@@ -163,7 +163,7 @@ static STAINLESS_FUNC_PURE int32_t CountReader_readFrom(BitArray* packet, int32_
         bool bit = pos_0 < size(packet_0) && apply(packet_0, pos_0);
         int32_t next;
         if (bit) {
-            next = acc_0 + weight;
+            next = acc_0 | weight;
         } else {
             next = acc_0;
         }
@@ -316,7 +316,7 @@ static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray*
     BitArray* out_2 = out;
     int32_t n_1 = n;
     while (true) {
-        if (size(packet_2) - pos_3 < 2) {
+        if (pos_3 > size(packet_2) - 2) {
             return ErrMalformed;
         } else if (apply(packet_2, pos_3) && !apply(packet_2, pos_3 + 1)) {
             return pos_3 + 2;
@@ -791,7 +791,7 @@ static STAINLESS_FUNC_PURE int32_t readCountKnownSize(BitArray* packet, int32_t 
         return 1;
     } else {
         int32_t value = readBits(packet, pos + 3, n - 3);
-        return value + 2;
+        return (value & 67108863) + 2;
     }
 }
 
@@ -809,7 +809,7 @@ static int32_t readFields(BitArray* packet, BitArray* base, BitArray* previous_1
 }
 
 static STAINLESS_FUNC_PURE bool readFlag(BitArray* packet, int32_t pos, bool present) {
-    if (present) {
+    if (present && pos < size(packet)) {
         return apply(packet, pos);
     } else {
         return false;

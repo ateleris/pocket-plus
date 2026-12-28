@@ -45,6 +45,7 @@ object CountReader {
     StaticChecks.require(packet.valid)
     require(1 <= n && n <= 26 && 0 <= pos && pos <= packet.size - n)
     require(0 <= acc && acc <= 67108864 - (1 << n))
+    StaticChecks.require((acc & ((1 << n) - 1)) == 0)
     requireWitness(readFrom(Witnesses.bits(8), 0, 4, 0))
     decreases(n)
     val weight = 1 << (n - 1)
@@ -60,7 +61,9 @@ object CountReader {
       lemmaDecodeHead(bit, tail, n)
       additionIntPreservedByToBigInt(acc, weight)
     }
-    val next = if bit then acc + weight else acc
+    // Each position is filled only once, so setting this bit is equivalent to adding its weight.
+    val next = if bit then acc | weight else acc
+    ghostExpr(assert(next == (if bit then acc + weight else acc)))
     if n <= 1 || pos >= packet.size - 1 then next
     else {
       ghostExpr {
@@ -284,7 +287,8 @@ object CountReader {
       }
       val value = readBits(packet, pos + 3, n - 3)
       ghostExpr(additionIntPreservedByToBigInt(value, 2))
-      value + 2
+      // A COUNT carries at most 26 payload bits. Keep the bound visible to Eva.
+      (value & 0x03ffffff) + 2
     }
   }.ensuring(res => 1 <= res && res <= 67108865 &&
     BigInt(res) == countDecodePrefix(packet.toList.drop(BigInt(pos)))._1)

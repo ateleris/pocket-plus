@@ -60,7 +60,7 @@ object PacketReader {
     StaticChecks.require(packet.valid)
     require(0 <= pos && pos <= packet.size && (!present || pos < packet.size))
     requireWitness(readFlag(bits(8), 0, true))
-    if present then {
+    if present && pos < packet.size then {
       ghostExpr {
         lemmaRoom(packet, pos, 1)
         compareIntPreservedByToBigInt(pos, 0)
