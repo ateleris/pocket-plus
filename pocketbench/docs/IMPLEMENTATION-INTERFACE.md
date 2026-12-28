@@ -135,10 +135,11 @@ by this codec's API", returned without calling the codec when its API cannot tak
 its types cannot hold, a field of the wrong length). A codec without a concept (packet loss, unknown
 F) implements the hook honestly and fails the cases that need it.
 
-The one exception is pocketplus-scala: the specification's preconditions are proven by Stainless,
-not checked at run time, so its adapter refuses input outside them as not representable. The checks
-are in `pocket.specification.EntryPoints`, next to the specification: `initialEncoderState` (F in
-1..65535, a mask of F bits) and `encoderStep` (R_t <= 7, f_t = r_t = 1 while t <= R_t).
+There are two exceptions. The first is pocketplus-scala: the specification's preconditions are
+proven by Stainless, not checked at run time, so its adapter refuses input outside them as not
+representable. The checks are in `pocket.specification.EntryPoints`, next to the specification:
+`initialEncoderState` (F in 1..65535, a mask of F bits) and `encoderStep` (R_t <= 7,
+f_t = r_t = 1 while t <= R_t).
 
 The Scala implementation reads the initial mask `M_0` and each input field `I_t` with
 `pocket.specification.EntryPoints.readField`. It checks that the unused low bits of the last byte are
@@ -150,7 +151,12 @@ bits, and no more than what arrived. Decompression stops at the first packet tha
 the yellow book asks, and preserves all earlier records.
 
 `tests/test_encoder_rules_match_the_spec.py` checks that it stops exactly where `encoder_rules.py`
-finds the first broken rule. Every other codec must handle such input itself.
+finds the first broken rule.
+
+The second is reference-c: its codec leaves these checks to the caller, and the harness of its own
+repository (`crossvalidation/c`) makes them before calling it. The adapter makes the same ones, on R_t,
+f_t and r_t, the padding of the mask and of the fields, and the declared length of the packets, so that
+its results are those the reference publishes. Every other codec must handle such input itself.
 `tests/test_malformed_input.py` feeds every adapter invalid flags, an invalid F, and truncated,
 overlong, bit-flipped and random packets, and accepts only a codec error or a decode status: never
 a crash, a hang or a malformed output.

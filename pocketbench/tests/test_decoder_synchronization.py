@@ -1,4 +1,6 @@
-"""Exercise the Scala decoder on lost, corrupted, truncated and mislabelled packets without the licensed suite."""
+"""Exercise the Scala decoder on lost, corrupted, truncated and mislabelled packets without the licensed suite.
+
+The tests on the declared length also run on the other adapters that follow these rules."""
 
 from __future__ import annotations
 
@@ -10,6 +12,8 @@ from tests.conftest import built_adapter
 DECODED, FAILED, LOST = records.STATUS_DECODED, records.STATUS_UNDECODABLE, records.STATUS_LOST
 SYNC, MASK_ONLY, INPUT_ONLY = 0x50, 0x40, 0x10  # f_t and r_t, f_t, r_t; all with R_t = 0
 UNKNOWN_F, KNOWN_F = 0, 1
+SCALA = "pocketplus-scala"
+stops_at_invalid_lengths = pytest.mark.parametrize("impl", [SCALA, "reference-c", "pocketrust-u64"])
 known_or_not = pytest.mark.parametrize("f", [UNKNOWN_F, KNOWN_F], ids=["F-unknown", "F-known"])
 
 # Inputs of one bit, with M_0 = 0. The third packet decodes to 0 instead of 1 from the state after the first.
@@ -57,30 +61,33 @@ def test_f_is_not_read_from_a_truncated_count(tmp_path):
     assert _decode(UNKNOWN_F, [*cut, packet], tmp_path) == (44, [FAILED] * len(cut) + [field])
 
 
+@stops_at_invalid_lengths
 @pytest.mark.parametrize("declared", [0, 622_628])
-def test_decoding_stops_at_an_invalid_declared_length(declared, tmp_path):
+def test_decoding_stops_at_an_invalid_declared_length(impl, declared, tmp_path):
     first, *rest = _packets(tmp_path)
     bad = records.Record(0, declared, bytes(records.payload_bytes(declared)))
-    _assert_stops_at_the_second_packet([first, bad, *rest], tmp_path)
+    _assert_stops_at_the_second_packet(impl, [first, bad, *rest], tmp_path)
 
 
+@stops_at_invalid_lengths
 @pytest.mark.parametrize("end", [
     b"\x00\x00\x00", b"\x00\x00\x00\x00\x0d", b"\x00\x00\x00\x00\x0d\x81",
     b"\x00\xff\xff\xff\xff\x81\xa0",
 ], ids=["in-the-length", "after-the-length", "in-the-packet", "huge-length"])
-def test_decoding_stops_at_a_packet_cut_off_by_the_end_of_the_input(end, tmp_path):
+def test_decoding_stops_at_a_packet_cut_off_by_the_end_of_the_input(impl, end, tmp_path):
     first = _packets(tmp_path)[0]
     data = b"\x00" + first.bits.to_bytes(4, "big") + first.payload + end
-    _assert_stops_at_the_second_packet(records.from_124_config(data).records, tmp_path)
+    _assert_stops_at_the_second_packet(impl, records.from_124_config(data).records, tmp_path)
 
 
-def test_decoding_goes_on_after_the_largest_declared_length(tmp_path):
+@stops_at_invalid_lengths
+def test_decoding_goes_on_after_the_largest_declared_length(impl, tmp_path):
     largest = records.Record(0, 622_627, b"\x80" + bytes(77_828))  # f_t = r_t = 0
-    assert _decode(UNKNOWN_F, [largest, *_packets(tmp_path)], tmp_path) == (1, [FAILED, *FIELDS])
+    assert _decode(UNKNOWN_F, [largest, *_packets(tmp_path)], tmp_path, impl) == (1, [FAILED, *FIELDS])
 
 
-def _assert_stops_at_the_second_packet(packets, tmp_path) -> None:
-    run = _run_verb("decompress", records.Container(UNKNOWN_F, tuple(packets)), tmp_path)
+def _assert_stops_at_the_second_packet(impl, packets, tmp_path) -> None:
+    run = _run_verb("decompress", records.Container(UNKNOWN_F, tuple(packets)), tmp_path, impl)
     assert run.returncode == 0 and run.summary["stopped_at"] == 1, run.reason
     assert run.reason.startswith("stopped: codec error")
     assert run.output == records.Container(1, (records.Record(DECODED, 1, FIELDS[0]),))
@@ -94,19 +101,20 @@ def _packets(tmp_path, flags=FLAGS, fields=FIELDS, f=1) -> list[records.Record]:
     return list(out.records)
 
 
-def _decode(f: int, packets: list[records.Record], tmp_path) -> tuple[int, list[bytes | int]]:
+def _decode(f: int, packets: list[records.Record], tmp_path,
+            impl: str = SCALA) -> tuple[int, list[bytes | int]]:
     """The trailer F, and for each packet the decoded field, or the status if there is none."""
-    out = _run("decompress", records.Container(f, tuple(packets)), tmp_path)
+    out = _run("decompress", records.Container(f, tuple(packets)), tmp_path, impl)
     return out.f, [r.payload if r.kind == DECODED else r.kind for r in out.records]
 
 
-def _run(verb: str, container: records.Container, tmp_path) -> records.Container:
-    run = _run_verb(verb, container, tmp_path)
+def _run(verb: str, container: records.Container, tmp_path, impl: str = SCALA) -> records.Container:
+    run = _run_verb(verb, container, tmp_path, impl)
     assert run.completed, run.reason
     return run.output
 
 
-def _run_verb(verb: str, container: records.Container, tmp_path) -> adapter.VerbRun:
+def _run_verb(verb: str, container: records.Container, tmp_path, impl: str) -> adapter.VerbRun:
     inp = tmp_path / "in.rec"
     inp.write_bytes(records.encode(container))
-    return adapter.run_verb(built_adapter("pocketplus-scala"), verb, inp, tmp_path / "out.rec")
+    return adapter.run_verb(built_adapter(impl), verb, inp, tmp_path / "out.rec")
