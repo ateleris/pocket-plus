@@ -177,7 +177,7 @@ object PacketReader {
     }
     @ghost val result = payload(packet.toList.drop(BigInt(pos)), base.toList, mask.toList, x.toList, dt, includeX)
     if !dt && pos == packet.size then {
-      ghostExpr(check(result.isEmpty))
+      ghostExpr(check(result == None[(List[Boolean], List[Boolean])]()))
       Errors.ErrMalformed
     }
     else {
@@ -199,7 +199,7 @@ object PacketReader {
             val selector = if includeX then or(x.toList, mask.toList) else mask.toList
             lemmaConsumed(packet, start, end, hammingWeight(selector))
             check(result == Some((out.toList, packet.toList.drop(BigInt(end)))))
-          } else check(result.isEmpty)
+          } else check(result == None[(List[Boolean], List[Boolean])]())
         }
         end
       }
@@ -227,9 +227,8 @@ object PacketReader {
     val n = runLengthEncodingSize(data, BigInt(mask.size))
     if n == -1 then end == Errors.ErrMalformed
     else {
-      val (diff, rest) = data.splitAtIndex(n)
-      pos < end && end <= packet.size && packet.toList.drop(BigInt(end)) == rest &&
-        mask.toList == maskFromDiff(runLengthDecode(diff, BigInt(mask.size)).reverse)
+      pos < end && end <= packet.size && packet.toList.drop(BigInt(end)) == data.drop(n) &&
+        mask.toList == maskFromDiff(runLengthDecode(data.take(n), BigInt(mask.size)).reverse)
     }
   })
 
@@ -277,7 +276,7 @@ object PacketReader {
     if hasC then assert(data.head == ct)
   }.ensuring(_ => {
     val pair = data.splitAtIndex(if hasC then BigInt(1) else BigInt(0))
-    (pair._1 == List(true)) == ct && pair._2 == Cons(dt, rest)
+    (pair._1 == List(true)) == ct && pair._2.nonEmpty && pair._2.head == dt && pair._2.tail == rest
   })
 
   @opaque @inlineOnce
@@ -299,7 +298,7 @@ object PacketReader {
     }
     @ghost val result = body(data, base.toList, mask.toList, x.toList, hasC)
     if packet.size - pos < (if hasC then 2 else 1) then {
-      ghostExpr(check(result.isEmpty))
+      ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
       Errors.ErrMalformed
     } else {
       val ct = readFlag(packet, pos, hasC)
@@ -313,7 +312,7 @@ object PacketReader {
         lemmaRoom(packet, q, 1)
       }
       if !dt && q == packet.size then {
-        ghostExpr(check(result.isEmpty))
+        ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
         Errors.ErrMalformed
       } else {
         val ft = readFlag(packet, q, !dt)
@@ -324,7 +323,7 @@ object PacketReader {
         }
         val u = if ft then readSentMask(packet, start, mask) else start
         if u < 0 then {
-          ghostExpr(check(result.isEmpty))
+          ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
           Errors.ErrMalformed
         } else {
           ghostExpr {
@@ -408,7 +407,7 @@ object PacketReader {
         start
       }
       if end < 0 then {
-        ghostExpr(check(k.size < n && result.isEmpty))
+        ghostExpr(check(k.size < n && result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
         Errors.ErrMalformed
       } else {
         ghostExpr {
@@ -458,7 +457,7 @@ object PacketReader {
   }.ensuring(_ => {
     val n = runLengthEncodingSize(data, base.size)
     val result = Decoder.decodeFieldsPrefix(base.size, base, previous, data)
-    if n == -1 || data.drop(n).size < 4 then result.isEmpty
+    if n == -1 || data.drop(n).size < 4 then result == None[(List[Boolean], List[Boolean], List[Boolean])]()
     else {
       val xt = runLengthDecode(data.take(n), base.size)
       val v = decodeNBits(data.drop(n).take(4))
@@ -495,7 +494,7 @@ object PacketReader {
     val pos = readRunLengthReversed(packet, 0, x)
     ghostExpr(check(BigInt(x.size) == base.toList.size))
     if pos < 0 then {
-      ghostExpr(check(n == -1 && expected.isEmpty))
+      ghostExpr(check(n == -1 && expected == None[(List[Boolean], List[Boolean], List[Boolean])]()))
       Errors.ErrMalformed
     } else {
       ghostExpr {
@@ -503,7 +502,7 @@ object PacketReader {
         lemmaRoom(packet, pos, 4)
       }
       if packet.size - pos < 4 then {
-        ghostExpr(check(expected.isEmpty))
+        ghostExpr(check(expected == None[(List[Boolean], List[Boolean], List[Boolean])]()))
         Errors.ErrMalformed
       } else {
         val vt = readBits(packet, pos, 4)

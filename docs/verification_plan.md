@@ -265,7 +265,7 @@ Both V0 and the imperative implementation project to R1. The [verification overv
 
 The encoder reads Vₜ before advancing the ring. To obtain Cₜ, count the consecutive set bits in `changeHistoryZero` starting at bit Rₜ and stopping before bit `min(t, 15)`. The age of a flag is independent of the physical ring slot. This lets the encoder compute Vₜ = Rₜ + Cₜ even after discarding older change vectors.
 
-The decoder also stores a saturating clock and two loss counters, which R1 does not model yet. The validity checks that need the clock (green book 3.3.6) still have to be added to the specification before `decodeStep` can refine it. Loss handling and recovery are outside this state refinement, so `advanceDecoder` leaves the counters unchanged.
+The decoder also stores a saturating clock and two loss counters, which R1 does not model yet. Both packet readers follow the current specification, which does not yet include the validity checks that depend on the clock (green book 3.3.6). Loss handling and recovery are outside this state refinement, so `advanceDecoder` leaves the counters unchanged.
 
 ### Entry points
 
