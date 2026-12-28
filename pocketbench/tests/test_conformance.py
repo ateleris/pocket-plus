@@ -280,7 +280,7 @@ def test_phase_counts_and_groups_include_passing_vectors(tmp_path):
     assert len(full.decoder_categories) == full.phases["decoder"].failed == 2
 
 
-def test_decoder_execution_failure_keeps_adapter_detail_local(tmp_path):
+def test_a_decoder_that_stops_too_early_keeps_adapter_detail_local(tmp_path):
     from pocketbench.report import conformance_markdown
 
     _vector(tmp_path, "decoder", "secret", b"\x00" + (13).to_bytes(4, "big") + b"AB")
@@ -288,9 +288,21 @@ def test_decoder_execution_failure_keeps_adapter_detail_local(tmp_path):
     result = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="decoder")
     assert result.reasons == {"secret.raw+large_f": "stopped: codec error -9"}
     summary = conformance_markdown([result], "decoder")
-    assert "| execution failure | 1 | 100.00% |" in summary
+    assert "| stopped too early | 1 | 100.00% |" in summary
     assert "codec error" not in summary and "secret" not in summary
     assert "Encoder" not in summary and "Overall" not in summary
+
+
+def test_a_decoder_stop_in_the_right_place_does_not_hide_the_mismatch(tmp_path, monkeypatch):
+    from pocketbench.records import STATUS_UNDECODABLE, Container, Record
+
+    _vector(tmp_path, "decoder", "a", b"")
+    _expected(tmp_path, {"decoder_output/a.raw+large_f": b"\x00\xaa" + (8).to_bytes(4, "big")})
+    run = adapter.VerbRun(0, "", {"stopped_at": 1, "error": "codec error -1"},
+                          Container(8, (Record(STATUS_UNDECODABLE, 0, b""),)))
+    monkeypatch.setattr(adapter, "run_verb", lambda *args, **kwargs: run)
+    result = conformance.run(_mock_prepared(), data_dir=tmp_path, mode="decoder")
+    assert result.decoder_categories == {"a.raw+large_f": "rejected decodable packet"}
 
 
 def test_the_summary_separates_timeouts_crashes_and_nonzero_exits(tmp_path):

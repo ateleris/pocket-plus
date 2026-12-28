@@ -219,8 +219,7 @@ counts each failure once by its primary category and appears only when there are
 The second groups all vectors by input characteristics, including those that passed.
 Both phases distinguish missing references, malformed output, a `timeout` (after 60 seconds per
 vector), a `crash` (the adapter was killed by a signal) and a `nonzero exit`. An `execution failure`
-is an adapter that exited normally without its output or its summary, or a decoder that stopped
-with an error.
+is an adapter that exited normally without its output or its summary.
 
 - **Encoder** groups all vectors by the first input rule they break, including a group for
   inputs with no detected violation. The reference output ends just before the first invalid
@@ -231,6 +230,7 @@ with an error.
 - **Decoder** groups all vectors by the reference field width (`F = 0` or `F > 0`) and whether
   the input contains a lost packet. For comparable outputs we check the field width,
   stream structure and frame count before the first differing status, payload or padding.
+  A reported stop before the end of the reference output counts as `stopped too early`.
   `F undetermined` means the reference provided a nonzero width and the adapter returned zero.
 
 Pass rates use all vectors in the row. Failure shares use all failures in that phase.
