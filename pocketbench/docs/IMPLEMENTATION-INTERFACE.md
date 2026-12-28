@@ -136,12 +136,12 @@ its types cannot hold, a field of the wrong length). A codec without a concept (
 F) implements the hook honestly and fails the cases that need it.
 
 The one exception is pocketplus-scala: the specification's preconditions are proven by Stainless,
-not checked at run time, so its adapter refuses input outside them as not representable, using the
-specification's own `EncoderState.paramsInvariant` (F in 1..65535) and `Encoder.paramsTraceValid`
-(R_t <= 7, f_t = r_t = 1 while t <= R_t).
+not checked at run time, so its adapter refuses input outside them as not representable. The checks
+are in `pocket.specification.EntryPoints`, next to the specification: `initialEncoderState` (F in
+1..65535, a mask of F bits) and `encoderStep` (R_t <= 7, f_t = r_t = 1 while t <= R_t).
 
 The Scala implementation reads the initial mask `M_0` and each input field `I_t` with
-`pocket.format.PackedBits.readField`. It checks that the unused low bits of the last byte are
+`pocket.specification.EntryPoints.readField`. It checks that the unused low bits of the last byte are
 zero before unpacking the F data bits. Nonzero padding in the mask stops compression at record 0.
 Nonzero padding in field t stops it at record t + 1 and preserves all earlier packets.
 

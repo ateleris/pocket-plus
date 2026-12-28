@@ -61,7 +61,7 @@ ADAPTERS = [
     Spec("pocketplus", "-O3", "bool-per-bit", sub_byte_f=True,
          uab_encoder_matches=True, uab_decoder_matches=False),
     Spec("pocketplus-scala", "JVM", "functional specification", sub_byte_f=True,
-         uab_encoder_matches=True, uab_decoder_matches=False,
+         uab_encoder_matches=True, uab_decoder_matches=True,
          production_skip="the specification is quadratic in F on the JVM", adapter_guards=True),
 ]
 
