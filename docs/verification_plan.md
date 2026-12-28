@@ -189,7 +189,7 @@ Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the propert
 
 ## Imperative Implementation
 
-The mutable states and entry points are in `pocket.refinement2`. They use the layout and buffer operations in `PocketImperative.scala`. The low-level codecs live in `pocket.imperative`. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned 32-bit words (`UInt` from `stainless.math.Unsigned`, `uint32_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). Initialization, state updates and packet encoding are implemented. The decoder entry point is still a stub. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The Eva driver also exercises the generated state helpers directly in C. The functional specification keeps its JVM tests.
+The mutable states and entry points are in `pocket.refinement2`. They use the layout and buffer operations in `PocketImperative.scala`. The low-level codecs live in `pocket.imperative`. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned 32-bit words (`UInt` from `stainless.math.Unsigned`, `uint32_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). Initialization, state updates, packet encoding and both decoding entry points are implemented. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The Eva driver also exercises the generated state helpers directly in C. The functional specification keeps its JVM tests.
 
 ### States
 
@@ -298,6 +298,7 @@ object R2Encoder {
 object R2Decoder {
   def decoderInit(st: DecoderState): Unit
   def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int
+  def decodePacket(st: DecoderState, packet: BitArray, out: BitArray): Int
 }
 ```
 
@@ -307,9 +308,9 @@ Buffers carry their own size in bits. In `encodeStep`, `out.size` is the output 
 
 On success, `encodeStep` returns the exact bit length and commits the state with `advanceEncoder`. On `ErrCapacity`, the packet would exceed `out.size` and the logical encoder state is unchanged. The caller may retry with a larger buffer. Scratch and output bits are unspecified after failure.
 
-The current `decodeStep` signature describes prefix decoding, like `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
+`decodeStep` refines `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
 
-The packet path must refine `Decoder.decodePacket`. Given one byte-aligned packet from the transport layer, the decoder must check that the suffix consists of 0 to 7 zero bits **before** updating the state. A caller checking padding after a successful in-place `decodeStep` would be too late to guarantee that rejection leaves the state unchanged.
+`R2Decoder.decodePacket` refines `Decoder.decodePacket`. It receives a byte-aligned packet from the transport layer and checks that the suffix consists of 0 to 7 zero bits **before** updating the state. The return value excludes the padding. On `ErrMalformed`, both entry points leave the decoder view, clock and loss counters unchanged. Scratch and output bits may have changed.
 
 ## Properties
 

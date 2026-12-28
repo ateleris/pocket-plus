@@ -195,8 +195,25 @@ connects the fields written by R2 to `Encoder.assemblePacket`, shared by V0 and 
 COUNT, RLE and bit extraction each specify the prefix they append and when they can
 run out of space. The encoder calls `advanceEncoder` only after writing the last field.
 
-The decoder still needs to validate the packet and its padding before calling
-`advanceDecoder`.
+### Decoding a packet
+
+Both entry points call [`PacketReader.readFields`](../pocketplus/scala/src/main/scala/pocket/refinement2/PacketReader.scala).
+Its contract uses `Decoder.decodeFieldsPrefix`, the parser underlying both V0 and
+the exact-packet R1 decoder. The mutable parser reconstructs the mask in
+`sentMask` and the input in `out`, leaving the previous input and mask available
+until all checks pass.
+
+| R2 entry point | Specification | Allowed suffix |
+| --- | --- | --- |
+| `decodeStep` | `Decoder.decodePrefix` | Any remaining bits |
+| `decodePacket` | `Decoder.decodePacket` | Zero to seven zero bits in a byte-aligned packet |
+
+On success, both calls return the number of bits consumed. Dropping that many
+bits from the packet gives the suffix returned by the specification. The first
+F output bits are the reconstructed input, and the decoder view equals
+`R1DecoderState.compact` of the specification's next state. The R2 clock advances
+up to its saturation value. On `ErrMalformed` the view and clock are unchanged.
+The packet and the two loss counters are preserved in either case.
 
 ## Running the verification and the tests
 

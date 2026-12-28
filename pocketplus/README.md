@@ -6,7 +6,7 @@ in a small C ABI, and exercised from Python.
 
 ```
 scala/src/main/scala/pocket/refinement2/   mutable codec state and GenC entry points
-scala/src/main/scala/pocket/imperative/    low-level bit, COUNT and RLE writers
+scala/src/main/scala/pocket/imperative/    low-level bit, COUNT and RLE readers and writers
 native/                  C project: GenC output + hand-written shared-library shim (pp_* API)
 tools/solvers/bin/       z3 and cvc5 for verification — downloaded by install_solvers.sh, git-ignored
 python/                  Python project: ctypes interop + pytest round-trip suite
@@ -98,7 +98,11 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
 ## Notes
 
 - `pp_compress` writes one packet and returns its length in bits. After `PP_ERR_CAPACITY`,
-  the caller can retry the same packet with a larger buffer. `pp_decompress` still calls a stub.
+  the caller can retry the same packet with a larger buffer.
+- For a byte-delimited packet use `pp_decompress_packet` (Python `Decompressor.decompress_packet`).
+  It checks that at most seven bits remain and that they are all zero. For a stream use
+  `pp_decompress` (Python `Decompressor.decompress`). It accepts any suffix. Both return the
+  number of bits consumed, excluding padding, and leave the decoder state unchanged on error.
 - The codec API the DLL exports (`pp_compressor_create`, `pp_compress`, `pp_decompressor_create`,
   `pp_decompress`, …) is hand-written in `native/src/pp_shim.c` around the entry points in
   `pocket.refinement2`. It allocates the state buffers once per stream, checks every argument
@@ -111,9 +115,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   version 14; `build.sh` probes for it). The flag set is defined twice — `std`/`warn` in
   `native/build.sh` and `PPClangOptions` in `native/pocketplus.vcxproj` — and the two must be kept
   in sync. C99 rather than C11 because the GenC output relies on variable-length arrays, which C11
-  demotes to optional. Two warnings are waived for `native/generated/pocketplus.c` only (it is
-  machine-written): `-Wno-parentheses` and, until `R2Decoder.decodeStep` is implemented,
-  `-Wno-unused-parameter`. Every platform builds with the gate on, and CI adds a second
+  demotes to optional. Only `-Wparentheses` is waived for the machine-written
+  `native/generated/pocketplus.c`. Every platform builds with the gate on, and CI adds a second
   Linux pass with `CC=clang` — gcc and clang warn about disjoint things.
 - **MISRA C:2023.** The `Coding standards` workflow (`.github/workflows/coding-standards.yml`) runs
   the MISRA C:2023 queries of

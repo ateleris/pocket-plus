@@ -52,5 +52,6 @@ def test_bad_raw_arguments():
     assert lib.pp_compress(comp._h, buf, 0, False, True, True, buf, -1) == _native.ERR_ARGUMENT
     assert lib.pp_decompress(None, buf, 8, buf) == _native.ERR_ARGUMENT
     assert lib.pp_decompress(dec._h, buf, -1, buf) == _native.ERR_ARGUMENT
+    assert lib.pp_decompress_packet(dec._h, buf, 7, buf) == _native.ERR_ARGUMENT
     assert lib.pp_bytes_per_vector(0) == _native.ERR_ARGUMENT
     assert lib.pp_compress_output_capacity_bits(65536) == _native.ERR_ARGUMENT
