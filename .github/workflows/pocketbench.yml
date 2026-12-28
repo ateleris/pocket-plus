@@ -23,6 +23,9 @@ concurrency:
 # repo is ever nested in this one. pocketrust lives in THIS repo and needs no checkout.
 # Pin CCSDS124_REF to a tag or SHA to freeze the reference.
 env:
+  # Without it, coursier waits minutes for each download that Maven Central refuses (HTTP 429) before it
+  # tries the mirror of project/repositories.
+  COURSIER_MAX_THROTTLE_WAIT: 30s
   CCSDS124_REPO: tanagraspace/ccsds124
   CCSDS124_REF: main
 
