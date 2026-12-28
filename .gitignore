@@ -2,6 +2,9 @@
 docs/superpowers/
 /pocketmux/
 
+# Private documents and licensed test data, never committed
+/private/
+
 # Editor and dev-container state written at the workspace root (the dev container opens the repo root)
 .metals/
 .vscode/
