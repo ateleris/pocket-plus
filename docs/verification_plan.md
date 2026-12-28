@@ -189,7 +189,7 @@ Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the propert
 
 ## Imperative Implementation
 
-The mutable states and entry points are in `pocket.refinement2`. They use the layout and buffer operations in `PocketImperative.scala`. The low-level codecs live in `pocket.imperative`. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned 32-bit words (`UInt` from `stainless.math.Unsigned`, `uint32_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). Initialization and the state updates are implemented. The packet I/O entry points are still stubs. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The generated state helpers can be exercised directly in C until the packet entry points use them. The functional specification keeps its JVM tests.
+The mutable states and entry points are in `pocket.refinement2`. They use the layout and buffer operations in `PocketImperative.scala`. The low-level codecs live in `pocket.imperative`. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned 32-bit words (`UInt` from `stainless.math.Unsigned`, `uint32_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). Initialization, state updates and packet encoding are implemented. The decoder entry point is still a stub. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The Eva driver also exercises the generated state helpers directly in C. The functional specification keeps its JVM tests.
 
 ### States
 
@@ -206,8 +206,8 @@ case class EncoderState(
     var historyHead: Int,
     var changeHistoryZero: UShort,     // newest 15 isAllZero(D) flags, newest in bit 0
     var newMaskHistory: UShort,        // newest 15 p flags, newest in bit 0
-    xt: BitArray,                      // scratch: X_t, then D_t during the commit
-    yt: BitArray                       // scratch: y_t and bit extractions
+    xt: BitArray,                      // scratch: D_t, then X_t and finally D_t at commit
+    yt: BitArray                       // scratch: M_t and its differences for q_t
 ) {
   StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
   ...
@@ -292,7 +292,7 @@ object R2Encoder {
 }
 ```
 
-`advanceEncoder` with `pt = false` is the mask-update-only step of red book clause 6: when the caller sends I_t raw instead of o_t, the encoder still updates its mask, with p_t = 0. `encodeStep` will use the same function to commit its state. The decoder counterpart, which computes M_t from the raw I_t, is not implemented yet.
+`advanceEncoder` with `pt = false` is the mask-update-only step of red book clause 6: when the caller sends I_t raw instead of o_t, the encoder still updates its mask, with p_t = 0. `encodeStep` uses the same function to commit its state. The decoder counterpart, which computes M_t from the raw I_t, is not implemented yet.
 
 ```scala
 object R2Decoder {
@@ -302,6 +302,10 @@ object R2Decoder {
 ```
 
 Buffers carry their own size in bits. In `encodeStep`, `out.size` is the output capacity. In `decodeStep`, `packet.size` is the number of bits received.
+
+`encodeStep` previews Mₜ and Dₜ in the two scratch buffers. It ORs the most recent `min(t, Rₜ)` changes into Dₜ to form Xₜ. The packet writer reads this vector backwards for run-length encoding. To write qₜ it temporarily replaces Mₜ with its differences and then restores it for uₜ. It writes the selected bits of yₜ and Iₜ directly into the output.
+
+On success, `encodeStep` returns the exact bit length and commits the state with `advanceEncoder`. On `ErrCapacity`, the packet would exceed `out.size` and the logical encoder state is unchanged. The caller may retry with a larger buffer. Scratch and output bits are unspecified after failure.
 
 The current `decodeStep` signature describes prefix decoding, like `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
 

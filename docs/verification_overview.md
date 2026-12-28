@@ -178,8 +178,25 @@ The decoder starts with a zero mask. If M₀ is nonzero, the two initial views d
 The first packet carries the full mask and input. Reusing the R1 round-trip theorem
 from this initialization will require showing synchronization after that packet.
 
-These contracts cover state changes only. Writing the packet, validating the received
-prefix and padding, and committing only on success remain to be connected to the step entry points.
+### Encoding a packet
+
+Let `(packet, next)` be the result of `R1Encoder.step` on the view of the encoder
+before the call. The postcondition of `R2Encoder.encodeStep` covers both outcomes.
+
+| Result | Output | Encoder view after the call |
+| --- | --- | --- |
+| `n >= 0` | The first `n` bits of `out` equal `packet`, so `n == packet.size`. | `next` |
+| `ErrCapacity` | `packet.size > out.size`. The output may be partially written. | Unchanged |
+
+The input bits are preserved in both cases. The proof uses the same state projection
+for a retry because the preview only uses scratch space.
+[`PacketWriter.lemmaPacketEquivalent`](../pocketplus/scala/src/main/scala/pocket/refinement2/PacketWriter.scala)
+connects the fields written by R2 to `Encoder.assemblePacket`, shared by V0 and R1.
+COUNT, RLE and bit extraction each specify the prefix they append and when they can
+run out of space. The encoder calls `advanceEncoder` only after writing the last field.
+
+The decoder still needs to validate the packet and its padding before calling
+`advanceDecoder`.
 
 ## Running the verification and the tests
 

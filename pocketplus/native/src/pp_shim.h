@@ -54,7 +54,8 @@ PP_API void          pp_compressor_free(PPCompressor* c);
 /* Compresses input I_t with the parameters of this step (blue book 3.3.2): robustness level R_t in
    0..7, p_t, f_t and r_t; f_t and r_t must be set while t <= R_t. Writes o_t into out, of
    (out_capacity_bits + 7) / 8 bytes, and returns its length in bits, or a negative error code.
-   The unused low bits of the last byte written are zero. */
+   The unused low bits of the last byte written are zero. On PP_ERR_CAPACITY the compressor
+   state is unchanged, so the caller can retry with a larger output buffer. */
 PP_API int32_t       pp_compress(PPCompressor* c, const uint8_t* input, int32_t robustness,
                                  bool new_mask_flag, bool send_mask_flag, bool uncompressed_flag,
                                  uint8_t* out, int32_t out_capacity_bits);

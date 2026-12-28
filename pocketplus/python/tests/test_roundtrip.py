@@ -6,10 +6,8 @@ import pytest
 
 import pocketplus
 
-# The step bodies of PocketImperative.scala are still stubs: encodeStep emits nothing and decodeStep
-# rejects every packet. Strict, so these turn into failures once the steps work and the mark can go.
-STUB_STEPS = pytest.mark.xfail(reason="the step bodies of PocketImperative.scala are stubs",
-                               strict=True)
+# Keep strict until R2Decoder.decodeStep can read the generated packets.
+STUB_DECODER = pytest.mark.xfail(reason="R2Decoder.decodeStep is a stub", strict=True)
 
 
 def _gen_vectors(n, count, seed):
@@ -37,7 +35,7 @@ SIZES = [1, 8, 17, 64, 200]
 ROBUSTNESS = [0, 1, 3, 7]
 
 
-@STUB_STEPS
+@STUB_DECODER
 @pytest.mark.parametrize("n,rob", list(itertools.product(SIZES, ROBUSTNESS)))
 def test_roundtrip(n, rob):
     vectors = _gen_vectors(n, count=40, seed=n * 100 + rob)
@@ -51,14 +49,14 @@ def test_output_capacity_formula():
         assert pocketplus.output_capacity_bits(n) == (19 * n + 1) // 2 + 44
 
 
-@STUB_STEPS
+@STUB_DECODER
 def test_constant_signal_roundtrips():
     n, rob = 32, 2
     vectors = [[True] * n for _ in range(10)]
     assert pocketplus.round_trip(vectors, n, rob) == vectors
 
 
-@STUB_STEPS
+@STUB_DECODER
 def test_single_vector():
     n, rob = 16, 0
     vectors = [[i % 2 == 0 for i in range(n)]]
