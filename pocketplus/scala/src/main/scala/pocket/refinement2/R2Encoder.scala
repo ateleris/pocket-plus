@@ -103,7 +103,7 @@ object R2Encoder {
     *
     * With pt = false this is also the mask-update-only step: when an input vector is sent raw
     * instead of o_t, the encoder still updates its mask, with p_t = 0 (red book 6.2, case 2).
-    * The export is part of the C API for this reason. */
+    * The export is part of the generated C API for this reason. */
   @cCode.`export`
   def advanceEncoder(st: EncoderState, input: BitArray, pt: Boolean,
                      @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt): Unit = {
