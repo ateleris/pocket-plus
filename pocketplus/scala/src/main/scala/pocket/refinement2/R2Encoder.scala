@@ -78,7 +78,8 @@ object R2Encoder {
   }.ensuring(_ => {
     val s = encoderView(st)
     val zero = List.fill(BigInt(st.f))(false)
-    st.t == 0 && s.t == 0 && s.f == BigInt(st.f) &&
+    initialMask.toList == old(initialMask).toList &&
+      st.t == 0 && s.t == 0 && s.f == BigInt(st.f) &&
       s.itMinusOne == zero && s.btMinusOne == zero && s.mtMinusOne == initialMask.toList &&
       s.dts.isEmpty && s.zeros.isEmpty && s.pts.isEmpty
   })
@@ -125,7 +126,8 @@ object R2Encoder {
     copyBits(input, st.lastInput)
     st.t = nextTime(st.t)
     ghostExpr(unfold(R1Encoder.step(before, input.toList, pt, ft, rt, r)))
-  }.ensuring(_ => encoderView(st) == R1Encoder.step(encoderView(old(st)), input.toList, pt, ft, rt, r)._2)
+  }.ensuring(_ => input.toList == old(input).toList &&
+    encoderView(st) == R1Encoder.step(encoderView(old(st)), input.toList, pt, ft, rt, r)._2)
 
   /** One compression step (blue book sections 4 and 5.3): writes o_t into `out` and returns its length
     * in bits, or [[Errors.ErrCapacity]] if `out` is too small, in which case the state is unchanged.

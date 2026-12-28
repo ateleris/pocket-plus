@@ -69,6 +69,7 @@ object R2Decoder {
   })
 
   /** Commit the reconstructed input and mask only after the validity checks have passed.
+    * The loss counters are left to the loss handling.
     * The export is temporary, as for advanceEncoder. */
   @cCode.`export`
   def advanceDecoder(st: DecoderState, input: BitArray): Unit = {
@@ -82,8 +83,10 @@ object R2Decoder {
     ghostExpr(unfold(decoderView(st)))
   }.ensuring(_ => {
     val s = decoderView(st)
-    st.t == nextTime(old(st).t) && s.f == BigInt(st.f) &&
-      s.itMinusOne == input.toList && s.mtMinusOne == old(st).sentMask.toList
+    input.toList == old(input).toList &&
+      st.t == nextTime(old(st).t) && s.f == BigInt(st.f) &&
+      s.itMinusOne == input.toList && s.mtMinusOne == old(st).sentMask.toList &&
+      st.unknownMasks == old(st).unknownMasks && st.unknownInputs == old(st).unknownInputs
   })
 
   /** Decodes one output vector from the front of `packet`, writes I_t into `out` and returns the
