@@ -47,7 +47,7 @@ static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n);
 static STAINLESS_FUNC_PURE int32_t nextTime(int32_t t);
 static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss);
 static STAINLESS_FUNC_PURE int32_t skipZeros(uint16_t bits, int32_t n, int32_t i);
-static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change);
+static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change, bool commit);
 static void update_uint32(array_uint32* thiss, int32_t i, uint32_t v);
 static void writeBit(BitArray* out, int32_t pos, bool b);
 static void writeBits(BitArray* out, int32_t pos, int32_t value, int32_t n);
@@ -99,7 +99,7 @@ static int32_t ChangeHistory_push(BitArray* history, int32_t head, BitArray* cha
 
 static void EncoderVectors_update(bool started, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change) {
     if (started) {
-        updateFrom(0, last, build, mask, input, pt, change);
+        updateFrom(0, last, build, mask, input, pt, change, true);
     } else {
         clear(build);
         clear(change);
@@ -335,7 +335,7 @@ static STAINLESS_FUNC_PURE int32_t skipZeros(uint16_t bits, int32_t n, int32_t i
     return i_2;
 }
 
-static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change) {
+static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change, bool commit) {
     int32_t i_3 = i;
     BitArray* last_0 = last;
     BitArray* build_0 = build;
@@ -343,10 +343,11 @@ static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mas
     BitArray* input_0 = input;
     bool pt_0 = pt;
     BitArray* change_0 = change;
+    bool commit_0 = commit;
     while (true) {
         if (i_3 < size(input_0)) {
             bool diff = apply(input_0, i_3) != apply(last_0, i_3);
-            bool b = !pt_0 && (diff || apply(build_0, i_3));
+            bool b = (commit_0 && !pt_0) && (diff || apply(build_0, i_3));
             bool m;
             bool norm_1 = diff;
             if (norm_1) {
@@ -362,7 +363,9 @@ static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mas
                 m = norm_2;
             }
             BitArray_update(change_0, i_3, m != apply(mask_0, i_3));
-            BitArray_update(build_0, i_3, b);
+            if (commit_0) {
+                BitArray_update(build_0, i_3, b);
+            }
             BitArray_update(mask_0, i_3, m);
             int32_t i_3_0 = i_3 + 1;
             BitArray* last_0_0 = last_0;
@@ -371,6 +374,7 @@ static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mas
             BitArray* input_0_0 = input_0;
             bool pt_0_0 = pt_0;
             BitArray* change_0_0 = change_0;
+            bool commit_0_0 = commit_0;
             i_3 = i_3_0;
             last_0 = last_0_0;
             build_0 = build_0_0;
@@ -378,6 +382,7 @@ static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mas
             input_0 = input_0_0;
             pt_0 = pt_0_0;
             change_0 = change_0_0;
+            commit_0 = commit_0_0;
             continue;
         }
         return;

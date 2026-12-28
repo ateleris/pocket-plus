@@ -1,6 +1,7 @@
 package pocket.refinement2
 
 import datastructure.Utils
+import pocket.specification.EncoderState
 import scala.annotation.tailrec
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
 import stainless.collection.{Cons, List, Nil}
@@ -86,4 +87,37 @@ object FlagHistory {
     skipZeros(bits, n, r)
   }.ensuring(res => r <= res && res <= 15 &&
     BigInt(res) == BigInt(r) + view(bits, n).drop(BigInt(r)).takeWhile(b => b).size)
+
+  @ghost @opaque @inlineOnce
+  private def lemmaTwoFlags(seen: Boolean, flag: Boolean, rest: List[Boolean]): Unit = {
+    assert(rest.count(b => b == true) >= 0)
+  }.ensuring(_ => (Cons(seen, Cons(flag, rest)).count(b => b == true) > 1) ==
+    ((seen && flag) || Cons(seen || flag, rest).count(b => b == true) > 1))
+
+  /** Count p_t and the first V_t live history flags. Two set bits suffice for c_t. */
+  @tailrec
+  @opaque @inlineOnce
+  private def repeated(bits: UShort, n: Int, i: Int, limit: Int, seen: Boolean): Boolean = {
+    require(0 <= n && n <= 15 && 0 <= i && i <= limit && limit <= 15)
+    decreases(limit - i)
+    ghostExpr(Utils.compareIntPreservedByToBigInt(i, limit))
+    if i >= n || i == limit then false
+    else {
+      ghostExpr(Utils.additionIntPreservedByToBigInt(i, 1))
+      val flag = at(bits, i)
+      ghostExpr {
+        val tail = from(bits, n, i + 1).take(BigInt(limit) - BigInt(i + 1))
+        assert(from(bits, n, i).take(BigInt(limit) - BigInt(i)) == Cons(flag, tail))
+        lemmaTwoFlags(seen, flag, tail)
+      }
+      if seen && flag then true
+      else repeated(bits, n, i + 1, limit, seen || flag)
+    }
+  }.ensuring(res => res == (Cons(seen, from(bits, n, i).take(BigInt(limit) - BigInt(i))).count(b => b == true) > 1))
+
+  def repeatedMask(bits: UShort, n: Int, pt: Boolean, vt: Int): Boolean = {
+    require(0 <= n && n <= 15 && 0 <= vt && vt <= 15)
+    ghostExpr(Utils.compareIntPreservedByToBigInt(vt, 0))
+    repeated(bits, n, 0, vt, pt)
+  }.ensuring(res => res == EncoderState.ptSetMoreThanOnce(view(bits, n), pt, BigInt(vt) + 1))
 }
