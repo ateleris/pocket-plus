@@ -60,7 +60,10 @@ object Adapter extends Codec {
       }
 
   def decPacket(state: Dec, data: Array[Byte], declaredBits: Long, availBits: Long): Decoded = {
-    val bits = EntryPoints.toBits(data, availBits)
+    val bits = EntryPoints.readPacket(data, declaredBits) match {
+      case SSome(bits) => bits
+      case _ => throw HookError(s"codec error: a packet declares $declaredBits bits and $availBits arrived")
+    }
     state.state match {
       // A packet with f_t = r_t = 1 carries F, the whole mask and the whole input: it does not need a state.
       case None =>

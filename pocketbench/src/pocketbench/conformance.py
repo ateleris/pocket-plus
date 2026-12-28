@@ -220,8 +220,10 @@ def _failure_category(phase: str, vr: VectorRun, reference: bytes) -> str:
     if output is None or vr.data is None or vr.run.summary is None:
         return "execution failure"
     if phase == "decoder":
-        if vr.run.reason != "ok":
-            return "execution failure"
+        # A stop is not an error by itself: the suite stops at a packet with an invalid length.
+        if (vr.run.summary.get("stopped_at") is not None
+                and len(output.records) < len(explain.parse_frames(reference).frames)):
+            return "stopped too early"
         return explain.decoder_mismatch(reference, vr.data)
 
     # Rejecting an invalid packet can produce a normal codec stop. Compare the

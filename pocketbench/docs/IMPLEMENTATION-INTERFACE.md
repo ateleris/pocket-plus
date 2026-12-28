@@ -145,6 +145,10 @@ The Scala implementation reads the initial mask `M_0` and each input field `I_t`
 zero before unpacking the F data bits. Nonzero padding in the mask stops compression at record 0.
 Nonzero padding in field t stops it at record t + 1 and preserves all earlier packets.
 
+It reads each packet with `EntryPoints.readPacket`, which checks the declared length: 1 to 622,627
+bits, and no more than what arrived. Decompression stops at the first packet that breaks this, as
+the yellow book asks, and preserves all earlier records.
+
 `tests/test_encoder_rules_match_the_spec.py` checks that it stops exactly where `encoder_rules.py`
 finds the first broken rule. Every other codec must handle such input itself.
 `tests/test_malformed_input.py` feeds every adapter invalid flags, an invalid F, and truncated,

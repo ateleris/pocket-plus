@@ -1,4 +1,4 @@
-"""Exercise the Scala decoder on lost, corrupted and truncated packets without the licensed suite."""
+"""Exercise the Scala decoder on lost, corrupted, truncated and mislabelled packets without the licensed suite."""
 
 from __future__ import annotations
 
@@ -57,6 +57,35 @@ def test_f_is_not_read_from_a_truncated_count(tmp_path):
     assert _decode(UNKNOWN_F, [*cut, packet], tmp_path) == (44, [FAILED] * len(cut) + [field])
 
 
+@pytest.mark.parametrize("declared", [0, 622_628])
+def test_decoding_stops_at_an_invalid_declared_length(declared, tmp_path):
+    first, *rest = _packets(tmp_path)
+    bad = records.Record(0, declared, bytes(records.payload_bytes(declared)))
+    _assert_stops_at_the_second_packet([first, bad, *rest], tmp_path)
+
+
+@pytest.mark.parametrize("end", [
+    b"\x00\x00\x00", b"\x00\x00\x00\x00\x0d", b"\x00\x00\x00\x00\x0d\x81",
+    b"\x00\xff\xff\xff\xff\x81\xa0",
+], ids=["in-the-length", "after-the-length", "in-the-packet", "huge-length"])
+def test_decoding_stops_at_a_packet_cut_off_by_the_end_of_the_input(end, tmp_path):
+    first = _packets(tmp_path)[0]
+    data = b"\x00" + first.bits.to_bytes(4, "big") + first.payload + end
+    _assert_stops_at_the_second_packet(records.from_124_config(data).records, tmp_path)
+
+
+def test_decoding_goes_on_after_the_largest_declared_length(tmp_path):
+    largest = records.Record(0, 622_627, b"\x80" + bytes(77_828))  # f_t = r_t = 0
+    assert _decode(UNKNOWN_F, [largest, *_packets(tmp_path)], tmp_path) == (1, [FAILED, *FIELDS])
+
+
+def _assert_stops_at_the_second_packet(packets, tmp_path) -> None:
+    run = _run_verb("decompress", records.Container(UNKNOWN_F, tuple(packets)), tmp_path)
+    assert run.returncode == 0 and run.summary["stopped_at"] == 1, run.reason
+    assert run.reason.startswith("stopped: codec error")
+    assert run.output == records.Container(1, (records.Record(DECODED, 1, FIELDS[0]),))
+
+
 def _packets(tmp_path, flags=FLAGS, fields=FIELDS, f=1) -> list[records.Record]:
     mask = records.Record(0, f, bytes((f + 7) // 8))
     inputs = [records.Record(flag, f, field) for flag, field in zip(flags, fields, strict=True)]
@@ -72,8 +101,12 @@ def _decode(f: int, packets: list[records.Record], tmp_path) -> tuple[int, list[
 
 
 def _run(verb: str, container: records.Container, tmp_path) -> records.Container:
-    inp = tmp_path / "in.rec"
-    inp.write_bytes(records.encode(container))
-    run = adapter.run_verb(built_adapter("pocketplus-scala"), verb, inp, tmp_path / "out.rec")
+    run = _run_verb(verb, container, tmp_path)
     assert run.completed, run.reason
     return run.output
+
+
+def _run_verb(verb: str, container: records.Container, tmp_path) -> adapter.VerbRun:
+    inp = tmp_path / "in.rec"
+    inp.write_bytes(records.encode(container))
+    return adapter.run_verb(built_adapter("pocketplus-scala"), verb, inp, tmp_path / "out.rec")
