@@ -40,6 +40,9 @@ RUN arch="$(dpkg --print-architecture)" \
        cs install --install-dir /usr/local/bin sbt scala scalac \
     && chmod -R a+rX /opt/coursier
 
+# uv, which runs pocketbench (see pocketbench/README.md).
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
+
 # gh's login and the shell history, in volumes that a rebuild keeps (see
 # devcontainer.json). The directories are made here, owned by vscode, so that
 # fresh named volumes mounted over them inherit that owner.

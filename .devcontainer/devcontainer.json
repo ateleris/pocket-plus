@@ -31,6 +31,8 @@
         "ghcr.io/devcontainers/features/node:1": {
             "version": "lts"
         },
+        // Rust, the latest stable as in CI, for pocketrust and the Rust adapters of pocketbench.
+        "ghcr.io/devcontainers/features/rust:1": {},
         "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
     },
