@@ -70,7 +70,7 @@ object R2Decoder {
 
   /** Commit the reconstructed input and mask only after the validity checks have passed.
     * The loss counters are left to the loss handling.
-    * The export is temporary, as for advanceEncoder. */
+    * The export is temporary, until decodeStep calls it directly. */
   @cCode.`export`
   def advanceDecoder(st: DecoderState, input: BitArray): Unit = {
     StaticChecks.require(input.valid)

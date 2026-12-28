@@ -84,8 +84,8 @@ object R2Encoder {
       s.dts.isEmpty && s.zeros.isEmpty && s.pts.isEmpty
   })
 
-  /** Read V_t before committing the current change. The two state helpers are exported
-    * for testing until encodeStep calls them directly. */
+  /** Read V_t before committing the current change. Exported for testing until encodeStep
+    * calls it directly. */
   @cCode.`export`
   def computeVt(st: EncoderState, robustnessT: Int): Int = {
     require(0 <= robustnessT && robustnessT <= Layout.MaxR)
@@ -99,7 +99,11 @@ object R2Encoder {
   }.ensuring(v => robustnessT <= v && v <= 15 && BigInt(v) == R1Encoder.compVt(encoderView(st), BigInt(robustnessT)))
 
   /** Commit the state part of an encoding step after the packet fits. Only the proof
-    * needs f_t, r_t and R_t, since none of them affects the next state. */
+    * needs f_t, r_t and R_t, since none of them affects the next state.
+    *
+    * With pt = false this is also the mask-update-only step: when an input vector is sent raw
+    * instead of o_t, the encoder still updates its mask, with p_t = 0 (red book 6.2, case 2).
+    * The export is part of the C API for this reason. */
   @cCode.`export`
   def advanceEncoder(st: EncoderState, input: BitArray, pt: Boolean,
                      @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt): Unit = {

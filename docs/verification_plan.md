@@ -283,8 +283,16 @@ object R2Encoder {
       robustnessT: Int,
       out: BitArray
   ): Int
+  def advanceEncoder(
+      st: EncoderState,
+      input: BitArray,
+      pt: Boolean,
+      @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt
+  ): Unit
 }
 ```
+
+`advanceEncoder` with `pt = false` is the mask-update-only step of red book clause 6: when the caller sends I_t raw instead of o_t, the encoder still updates its mask, with p_t = 0. `encodeStep` will use the same function to commit its state. The decoder counterpart, which computes M_t from the raw I_t, is not implemented yet.
 
 ```scala
 object R2Decoder {
