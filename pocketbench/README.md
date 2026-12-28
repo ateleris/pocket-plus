@@ -217,7 +217,10 @@ and phase. In `both` mode the overall rate is the fraction of all selected vecto
 Expand either phase in the GitHub job summary to see the same two views. The first table
 counts each failure once by its primary category and appears only when there are failures.
 The second groups all vectors by input characteristics, including those that passed.
-Both phases distinguish missing references, execution failures and malformed output.
+Both phases distinguish missing references, malformed output, a `timeout` (after 60 seconds per
+vector), a `crash` (the adapter was killed by a signal) and a `nonzero exit`. An `execution failure`
+is an adapter that exited normally without its output or its summary, or a decoder that stopped
+with an error.
 
 - **Encoder** groups all vectors by the first input rule they break, including a group for
   inputs with no detected violation. The reference output ends just before the first invalid

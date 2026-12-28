@@ -228,7 +228,7 @@ def test_a_crash_on_an_invalid_input_names_the_rule_without_an_outcome(tmp_path)
     assert result.reasons == {
         "encoder_sequence_0000.124": "crashed: signal 6; input invalid at t=0 (R > 7)",
     }
-    assert result.encoder_categories == {"encoder_sequence_0000.124": "execution failure"}
+    assert result.encoder_categories == {"encoder_sequence_0000.124": "crash"}
 
 
 def test_decoder_failures_name_no_input_rule(tmp_path):
@@ -293,6 +293,31 @@ def test_decoder_execution_failure_keeps_adapter_detail_local(tmp_path):
     assert "Encoder" not in summary and "Overall" not in summary
 
 
+def test_the_summary_separates_timeouts_crashes_and_nonzero_exits(tmp_path):
+    from pocketbench.report import conformance_markdown
+
+    for name, field in (("a", b"AB"), ("b", b"CD"), ("c", b"EF"), ("d", b"GH")):
+        _vector(tmp_path, "encoder", name, _raw_config([field], [0x50]))
+        _expected(tmp_path, {f"encoder_output/{name}.124": field})
+    body = """
+source = next(a for a in sys.argv if a.startswith("--in=")).removeprefix("--in=")
+data = Path(source).read_bytes()
+if b"EF" in data:
+    os.kill(os.getpid(), 6)
+if b"GH" in data:
+    sys.exit(1)
+time.sleep(60)
+"""
+    p = Prepared(adapter=scripted_adapter(tmp_path, body), capabilities=adapter.Capabilities())
+    result = conformance.run(p, data_dir=tmp_path, mode="encoder", timeout=3)
+    assert result.reasons == {"a.124": "timeout", "b.124": "timeout",
+                              "c.124": "crashed: signal 6", "d.124": "exit 1"}
+    summary = conformance_markdown([result], "encoder")
+    assert "| timeout | 2 | 50.00% |" in summary
+    assert "| crash | 1 | 25.00% |" in summary
+    assert "| nonzero exit | 1 | 25.00% |" in summary
+
+
 def test_empty_phase_has_no_rate_or_breakdown(tmp_path):
     from pocketbench.report import conformance_markdown
 
@@ -311,8 +336,9 @@ def test_both_phases_distinguish_execution_errors_from_broken_output(tmp_path, m
     _expected(tmp_path, {"decoder_output/a.raw+large_f": (8).to_bytes(4, "big")})
     prepared = _mock_prepared()
     for run, category in [
-        (adapter.VerbRun(-9, "", None, None, "truncated"), "execution failure"),
-        (adapter.VerbRun(None, "", None, None), "execution failure"),
+        (adapter.VerbRun(-9, "", None, None, "truncated"), "crash"),
+        (adapter.VerbRun(1, "", None, None, "truncated"), "nonzero exit"),
+        (adapter.VerbRun(None, "", None, None), "timeout"),
         (adapter.VerbRun(0, "", {}, None), "execution failure"),
         (adapter.VerbRun(0, "", None, Container(0)), "execution failure"),
         (adapter.VerbRun(0, "", {}, None, "truncated"), "malformed output"),
