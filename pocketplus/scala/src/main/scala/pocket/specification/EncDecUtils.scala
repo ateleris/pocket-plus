@@ -13,7 +13,16 @@ object EncDecUtils {
   /** Whether a D_t vector represents "no change" (all bits zero). Named (rather than an inline
     * lambda) so every `takeWhile(isAllZero)` call site refers to the exact same function value for easier 
     * verification. */
-  def isAllZero(dv: List[Boolean]): Boolean = dv.forall(b => b == false)
+  // Workaround: to be replaced by dv.forall(!_) once we use a Stainless release with
+  // https://github.com/epfl-lara/stainless/pull/2133. Until then, forall computes the size of the rest of the list at
+  // each element when it runs, which is quadratic.
+  def isAllZero(dv: List[Boolean]): Boolean = {
+    decreases(dv)
+    dv match {
+      case Nil() => true
+      case Cons(b, tl) => !b && isAllZero(tl)
+    }
+  }.ensuring(_ == dv.forall(!_))
 
   /** Whether a list of bits is a whole number of bytes. */
   def isByteAligned(l: List[Boolean]): Boolean = l.size % 8 == 0
