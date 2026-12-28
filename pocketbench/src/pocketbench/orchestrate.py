@@ -65,7 +65,7 @@ def prepare_impls(
         if build:
             result = adapter.build(d, max_packet_bits=max_packet_bits)
             if not result.ok:
-                reason = result.stderr.strip() or f"build failed (exit {result.returncode})"
+                reason = result.output.strip() or f"build failed (exit {result.returncode})"
         elif not entrypoint_present(d):
             reason = f"entrypoint not built at {d.manifest.entrypoint} (drop --no-build)"
         if reason is None:

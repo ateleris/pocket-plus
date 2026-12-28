@@ -9,8 +9,10 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketbench import cli
-from pocketbench.api import BenchRun, PocketBenchError, SweepRun, ValidationRun
+from pocketbench.adapter.discovery import discover_adapters
+from pocketbench.api import BenchRun, PocketBench, PocketBenchError, SweepRun, ValidationRun
 from pocketbench.benchmark import BenchMetrics
+from pocketbench.config import Config, Settings
 from pocketbench.sweep import SweepResult
 from pocketbench.validate import ValidationResult
 
@@ -234,3 +236,22 @@ def test_conformance_appends_counts_but_no_vector_names_to_the_summary(monkeypat
         assert "encoded past invalid packet" in output and "output mismatch" in output
         assert "nonzero exit" in output and "99.75%" in output
         assert "private" not in output and "sequence_0000" not in output
+
+
+@pytest.mark.parametrize("command", ["build", "validate"])
+def test_a_failed_build_shows_what_it_printed_on_stdout(command, tmp_path, monkeypatch):
+    adapter_dir = tmp_path / "adapters" / "failing"
+    adapter_dir.mkdir(parents=True)
+    printed = "[error] HTTP response code: 429 [/x]"  # sbt prints errors on stdout; not Rich markup
+    (adapter_dir / "adapter.toml").write_text(
+        f"build = \"sh -c 'echo \\\"{printed}\\\"; exit 1'\"\nentrypoint = \"adapter\"\n"
+    )
+    config = Config(
+        settings=Settings(ccsds124_root=tmp_path, results_dir=tmp_path / "results"), datasets={},
+        adapters=discover_adapters(tmp_path / "adapters", repo_root=tmp_path, variables={}),
+        conformance_suite=None,
+    )
+    monkeypatch.setattr(cli, "PocketBench", lambda _, **callbacks: PocketBench(config, **callbacks))
+    result = CliRunner().invoke(cli.app, [command, "--impl", "failing"])
+    assert result.exit_code == 1
+    assert printed in _plain(result.output)

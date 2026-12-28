@@ -90,7 +90,7 @@ class BuildOutcome:
 
     impl: str
     ok: bool
-    stderr: str
+    output: str
 
 
 @dataclass
@@ -308,7 +308,7 @@ class PocketBench:
         for d in self._select_impls(impls, "build"):
             msg(f"building {d.manifest.name}")
             result = adapter.build(d, max_packet_bits=bits)
-            outcomes.append(BuildOutcome(d.manifest.name, result.ok, result.stderr.strip()))
+            outcomes.append(BuildOutcome(d.manifest.name, result.ok, result.output.strip()))
         return BuildRun(outcomes)
 
     def validate(
@@ -389,7 +389,7 @@ class PocketBench:
                     msg(f"rebuilding {p.name} for F <= {bits} bits")
                     result = adapter.build(p.adapter, max_packet_bits=bits)
                     if not result.ok:
-                        msg(f"{p.name}: rebuild for {bits} bits failed: {result.stderr.strip()}")
+                        msg(f"{p.name}: rebuild for {bits} bits failed: {result.output.strip()}")
                         continue
                     # Self-reported limitations name the compiled-in size, so re-read them.
                     p = Prepared(adapter=p.adapter, capabilities=adapter.capabilities(p.adapter))

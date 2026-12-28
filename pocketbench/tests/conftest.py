@@ -64,7 +64,7 @@ def _built(name: str, max_packet_bits: int | None):
     if not source_present(d):
         pytest.skip(f"{name}: codec source not present at {d.error or d.resolved_source}")
     result = adapter.build(d, max_packet_bits=max_packet_bits)
-    assert result.ok, f"{name} build failed:\n{result.stderr}"
+    assert result.ok, f"{name} build failed:\n{result.output}"
     return d
 
 
