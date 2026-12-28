@@ -91,6 +91,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        if: inputs.implementation == 'all' || inputs.implementation == 'pocketplus-scala'
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - name: Install sbt
         if: inputs.implementation == 'all' || inputs.implementation == 'pocketplus-scala'
         uses: sbt/setup-sbt@v1

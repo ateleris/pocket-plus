@@ -55,6 +55,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - uses: sbt/setup-sbt@v1
 
       # No ccsds124 checkout in this job, so everything that needs it skips rather than fails: the
@@ -110,6 +115,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - uses: sbt/setup-sbt@v1
 
       # Every adapter except pocketplus, for the reason given in the unit job.

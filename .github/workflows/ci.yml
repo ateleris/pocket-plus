@@ -31,6 +31,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       # sbt runs Stainless (GenC and verification), which it gets from Maven Central
       - uses: sbt/setup-sbt@v1
 
