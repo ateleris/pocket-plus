@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # Without it, coursier waits minutes for each download that Maven Central refuses (HTTP 429) before it
+  # tries the mirror of project/repositories.
+  COURSIER_MAX_THROTTLE_WAIT: 30s
+
 jobs:
   build-test:
     strategy:

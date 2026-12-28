@@ -36,6 +36,9 @@ permissions:
   contents: read
 
 env:
+  # Without it, coursier waits minutes for each download that Maven Central refuses (HTTP 429) before it
+  # tries the mirror of project/repositories.
+  COURSIER_MAX_THROTTLE_WAIT: 30s
   CCSDS124_REPO: tanagraspace/ccsds124
   CCSDS124_REF: main
 
