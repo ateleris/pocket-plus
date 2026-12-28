@@ -10,6 +10,8 @@ import stainless.lang.{Some as SSome}
 
 object Adapter extends Codec {
   final class Enc(val f: Int, var params: EncoderState)
+  /** `f` is 0 while unknown. `state` is None while the decoder is not synchronized with the encoder: before the
+    * first packet with f_t = r_t = 1, and from a lost or rejected packet to the next one with f_t = r_t = 1. */
   final class Dec(var f: Long, var state: Option[DecoderState])
 
   val buildProfile = "Stainless dotc to JVM bytecode, List[Boolean] / BigInt specification"
@@ -18,7 +20,8 @@ object Adapter extends Codec {
       "validation, not timing; packets up to 65535 bits; input that fails EncoderState.paramsInvariant " +
       "(F in 1..65535) or Encoder.paramsTraceValid (R <= 7, f_t = r_t = 1 while t <= R_t) is not " +
       "representable; the initial mask and input fields must have zero padding; " +
-      "no packet-loss handling; with F unknown, packets report failed until one with f_t = r_t = 1"
+      "packets report failed until one with f_t = r_t = 1, at the start and after a lost or rejected " +
+      "packet, whatever the robustness level"
 
   private def inputField(bytes: Array[Byte], f: Long): SList[Boolean] =
     EntryPoints.readField(bytes, f) match {
@@ -52,26 +55,32 @@ object Adapter extends Codec {
     if (f == 0) Dec(0, None)
     else
       EntryPoints.initialDecoderState(BigInt(f)) match {
-        case SSome(st) => Dec(f, Some(st))
+        case SSome(_) => Dec(f, None)
         case _ => throw HookError.notRepresentable
       }
 
   def decPacket(state: Dec, data: Array[Byte], declaredBits: Long, availBits: Long): Decoded = {
     val bits = EntryPoints.toBits(data, availBits)
     state.state match {
-      // F is not known yet: EntryPoints.decodeDiscoverF reads it from a packet with f_t = r_t = 1.
+      // A packet with f_t = r_t = 1 carries F, the whole mask and the whole input: it does not need a state.
       case None =>
         EntryPoints.decodeDiscoverF(bits) match {
-          case SSome((it, next)) => decoded(state, it, next)
+          case SSome((it, next)) if state.f == 0 || next.f == state.f => decoded(state, it, next)
           case _ => Decoded.Failed
         }
       case Some(st) =>
         Decoder.step(st, bits) match {
           case (SSome(it), next) => decoded(state, it, next)
-          case _ => Decoded.Failed
+          case _ =>
+            loseSynchronization(state)
+            Decoded.Failed
         }
     }
   }
+
+  /** The state does not have the changes of a packet that was lost or rejected. Decoding the next packets from
+    * it could give wrong inputs without any error. */
+  private def loseSynchronization(state: Dec): Unit = state.state = None
 
   private def decoded(state: Dec, it: SList[Boolean], next: DecoderState): Decoded = {
     state.f = next.f.toLong
@@ -80,7 +89,7 @@ object Adapter extends Codec {
     Decoded.Field(bytes, bits)
   }
 
-  def decLost(state: Dec): Unit = ()
+  def decLost(state: Dec): Unit = loseSynchronization(state)
 
   def decTrailerF(state: Dec): Long = state.f
 

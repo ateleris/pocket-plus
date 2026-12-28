@@ -1,0 +1,79 @@
+"""Exercise the Scala decoder on lost, corrupted and truncated packets without the licensed suite."""
+
+from __future__ import annotations
+
+import pytest
+
+from pocketbench import adapter, records
+from tests.conftest import built_adapter
+
+DECODED, FAILED, LOST = records.STATUS_DECODED, records.STATUS_UNDECODABLE, records.STATUS_LOST
+SYNC, MASK_ONLY, INPUT_ONLY = 0x50, 0x40, 0x10  # f_t and r_t, f_t, r_t; all with R_t = 0
+UNKNOWN_F, KNOWN_F = 0, 1
+known_or_not = pytest.mark.parametrize("f", [UNKNOWN_F, KNOWN_F], ids=["F-unknown", "F-known"])
+
+# Inputs of one bit, with M_0 = 0. The third packet decodes to 0 instead of 1 from the state after the first.
+FLAGS = [SYNC, 0x20, 0x60, SYNC, 0x00]
+INPUTS = [0, 1, 1, 0, 1]
+FIELDS = [bytes([i << 7]) for i in INPUTS]
+
+
+@known_or_not
+def test_all_packets_received(f, tmp_path):
+    assert _decode(f, _packets(tmp_path), tmp_path) == (1, FIELDS)
+
+
+@known_or_not
+@pytest.mark.parametrize("missed", ["lost", "corrupted"])
+def test_nothing_is_decoded_from_a_missed_packet_to_the_next_synchronization(f, missed, tmp_path):
+    packets = _packets(tmp_path)
+    if missed == "lost":
+        packets[1], status = records.Record(1, 0, b""), LOST
+    else:
+        packets[1], status = records.Record(0, 10, b"\xff\xc0"), FAILED
+    assert _decode(f, packets, tmp_path) == (1, [FIELDS[0], status, FAILED, *FIELDS[3:]])
+
+
+@known_or_not
+def test_nothing_is_decoded_before_the_first_synchronization(f, tmp_path):
+    assert _decode(f, _packets(tmp_path)[1:], tmp_path) == (1, [FAILED, FAILED, *FIELDS[3:]])
+
+
+@pytest.mark.parametrize("flag", [MASK_ONLY, INPUT_ONLY], ids=["f-only", "r-only"])
+def test_the_mask_and_the_input_are_both_needed_to_synchronize(flag, tmp_path):
+    packets = _packets(tmp_path, flags=[SYNC, flag, SYNC], fields=[b"\x80"] * 3)
+    assert _decode(UNKNOWN_F, packets[1:], tmp_path) == (1, [FAILED, b"\x80"])
+
+
+def test_a_synchronization_packet_for_another_f_is_refused(tmp_path):
+    assert _decode(2, _packets(tmp_path)[:1], tmp_path) == (2, [FAILED])
+
+
+def test_f_is_not_read_from_a_truncated_count(tmp_path):
+    field = bytes(5) + b"\x10"
+    (packet,) = _packets(tmp_path, flags=[SYNC], fields=[field], f=44)
+    cut = [records.Record(0, n, packet.payload[:(n + 7) // 8]) for n in range(1, packet.bits)]
+    assert _decode(UNKNOWN_F, cut, tmp_path) == (0, [FAILED] * len(cut))
+    assert _decode(UNKNOWN_F, [*cut, packet], tmp_path) == (44, [FAILED] * len(cut) + [field])
+
+
+def _packets(tmp_path, flags=FLAGS, fields=FIELDS, f=1) -> list[records.Record]:
+    mask = records.Record(0, f, bytes((f + 7) // 8))
+    inputs = [records.Record(flag, f, field) for flag, field in zip(flags, fields, strict=True)]
+    out = _run("compress", records.Container(f, (mask, *inputs)), tmp_path)
+    assert len(out.records) == len(flags)
+    return list(out.records)
+
+
+def _decode(f: int, packets: list[records.Record], tmp_path) -> tuple[int, list[bytes | int]]:
+    """The trailer F, and for each packet the decoded field, or the status if there is none."""
+    out = _run("decompress", records.Container(f, tuple(packets)), tmp_path)
+    return out.f, [r.payload if r.kind == DECODED else r.kind for r in out.records]
+
+
+def _run(verb: str, container: records.Container, tmp_path) -> records.Container:
+    inp = tmp_path / "in.rec"
+    inp.write_bytes(records.encode(container))
+    run = adapter.run_verb(built_adapter("pocketplus-scala"), verb, inp, tmp_path / "out.rec")
+    assert run.completed, run.reason
+    return run.output

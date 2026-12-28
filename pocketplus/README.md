@@ -16,7 +16,7 @@ build/                   MSBuild glue (GenC + Verify) — no shell scripts
 
 - **Dev container** (alternative to everything below): open the repo in VS Code and *Reopen in
   Container* — `../.devcontainer/` provides JDK 25, the Scala toolchain (Coursier: `scala`, `scalac`,
-  `sbt`), clang, Python, and Claude Code, and creates the Python venv on first start.
+  `sbt`), clang, Rust, Python, uv, and Claude Code, and creates the Python venvs on first start.
 - **sbt** and a **JDK** (17 or later) on `PATH`. Stainless needs no installation: the sbt project in
   `scala/` gets it from Maven Central (the Stainless library and the Stainless compiler plugin, with
   the native Z3 interface; version in `scala/build.sbt`), for both verification and GenC.
