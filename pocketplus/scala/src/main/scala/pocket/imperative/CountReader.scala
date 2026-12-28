@@ -48,7 +48,8 @@ object CountReader {
     requireWitness(readFrom(Witnesses.bits(8), 0, 4, 0))
     decreases(n)
     val weight = 1 << (n - 1)
-    val bit = packet(pos)
+    // Eva loses the relation between pos and n when it merges loop iterations.
+    val bit = pos < packet.size && packet(pos)
     ghostExpr {
       lemmaWidth(packet, packet.size)
       lemmaFieldBounds(packet.size, pos, n)
@@ -60,7 +61,7 @@ object CountReader {
       additionIntPreservedByToBigInt(acc, weight)
     }
     val next = if bit then acc + weight else acc
-    if n == 1 then next
+    if n <= 1 || pos >= packet.size - 1 then next
     else {
       ghostExpr {
         additionIntPreservedByToBigInt(pos, 1)

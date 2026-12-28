@@ -22,6 +22,13 @@
 
 
 
+/* ---------------------- data type definitions ----- */
+
+typedef struct {
+  bool _1;
+  int32_t _2;
+} Tuple_bool_int32;
+
 
 
 /* ---------------------- function declarations ----- */
@@ -153,14 +160,14 @@ static STAINLESS_FUNC_PURE int32_t CountReader_readFrom(BitArray* packet, int32_
     int32_t acc_0 = acc;
     while (true) {
         int32_t weight = (int32_t)(((uint32_t)1) << n_0 - 1);
-        bool bit = apply(packet_0, pos_0);
+        bool bit = pos_0 < size(packet_0) && apply(packet_0, pos_0);
         int32_t next;
         if (bit) {
             next = acc_0 + weight;
         } else {
             next = acc_0;
         }
-        if (n_0 == 1) {
+        if (n_0 <= 1 || pos_0 >= size(packet_0) - 1) {
             return next;
         } else {
             BitArray* packet_0_0 = packet_0;
@@ -253,21 +260,29 @@ static int32_t Insertion_readFrom(BitArray* packet, int32_t pos, BitArray* base,
             } else {
                 selected = apply(mask_0, j) || includeX_0 && apply(x_0, j);
             }
-            if ((selected && read_0) && pos_2 >= size(packet_1)) {
+            Tuple_bool_int32 _1_;
+            if (selected && read_0) {
+                if (pos_2 >= size(packet_1)) {
+                    _1_ = (Tuple_bool_int32) { ._1 = false, ._2 = ErrMalformed };
+                } else {
+                    _1_ = (Tuple_bool_int32) { ._1 = (apply(packet_1, pos_2) != forMask_0), ._2 = (pos_2 + 1) };
+                }
+            } else {
+                bool norm_6;
+                if (selected) {
+                    norm_6 = forMask_0;
+                } else {
+                    norm_6 = apply(base_1, j);
+                }
+                bool norm_7 = norm_6;
+                int32_t norm_8 = pos_2;
+                _1_ = (Tuple_bool_int32) { ._1 = norm_7, ._2 = norm_8 };
+            }
+            bool value = _1_._1;
+            int32_t next = _1_._2;
+            if (next < 0) {
                 return ErrMalformed;
             } else {
-                bool value;
-                if (selected) {
-                    value = (read_0 && apply(packet_1, pos_2)) != forMask_0;
-                } else {
-                    value = apply(base_1, j);
-                }
-                int32_t next;
-                if (selected && read_0) {
-                    next = pos_2 + 1;
-                } else {
-                    next = pos_2;
-                }
                 BitArray_update(out_1, j, value);
                 BitArray* packet_1_0 = packet_1;
                 int32_t pos_2_0 = next;
@@ -726,15 +741,15 @@ static STAINLESS_FUNC_PURE int32_t readBits(BitArray* packet, int32_t pos, int32
 }
 
 static int32_t readBody(BitArray* packet, int32_t pos, BitArray* base, BitArray* mask, BitArray* x, bool hasC, BitArray* out) {
-    int32_t norm_7 = size(packet) - pos;
-    int32_t norm_6;
+    int32_t norm_10 = size(packet) - pos;
+    int32_t norm_9;
     if (hasC) {
-        norm_6 = 2;
+        norm_9 = 2;
     } else {
-        norm_6 = 1;
+        norm_9 = 1;
     }
-    int32_t norm_8 = norm_6;
-    if (norm_7 < norm_8) {
+    int32_t norm_11 = norm_9;
+    if (norm_10 < norm_11) {
         return ErrMalformed;
     } else {
         bool ct = readFlag(packet, pos, hasC);

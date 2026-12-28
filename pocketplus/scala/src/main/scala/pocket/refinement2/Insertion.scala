@@ -245,12 +245,16 @@ object Insertion {
         lemmaAt(base.toList, mask.toList, x.toList, includeX, forMask, BigInt(i), BigInt(j))
         check(selected == selector(BigInt(i)))
       }
-      if selected && read && pos >= packet.size then {
+      // Keep the packet read and cursor increment under the same bounds check.
+      val (value, next) =
+        if selected && read then {
+          if pos >= packet.size then (false, Errors.ErrMalformed)
+          else (packet(pos) != forMask, pos + 1)
+        } else (if selected then forMask else base(j), pos)
+      if next < 0 then {
         ghostExpr(lemmaShort(selector, BigInt(i), BigInt(pos)))
         Errors.ErrMalformed
       } else {
-        val value = if selected then (read && packet(pos)) != forMask else base(j)
-        val next = if selected && read then pos + 1 else pos
         ghostExpr {
           Utils.additionIntPreservedByToBigInt(i, 1)
           if selected && read then {
