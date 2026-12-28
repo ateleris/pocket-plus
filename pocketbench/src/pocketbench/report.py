@@ -506,22 +506,23 @@ def _conformance_rows(results: list[ConformanceResult]) -> list[tuple[str, ...]]
 def _phase_tables(result: ConformanceResult, phase: str):
     """Only aggregate by fixed labels. Adapter messages and vector names are local."""
     stats = result.phases[phase]
-    groups = sorted(stats.groups.items(), key=lambda item: (-item[1].failed, item[0]))
     if phase == "encoder":
-        yield ("First broken rule", *_COUNT_COLUMNS, "% of failures"), [
-            (rule, *_count_cells(counts), _percent(counts.failed, stats.failed))
-            for rule, counts in groups
-        ]
+        categories = result.encoder_categories
+        group_label = "First input rule violated"
     else:
-        if stats.failed:
-            categories = Counter(result.decoder_categories.values())
-            yield ("Primary decoder failure", "Failed", "% of failures"), [
-                (label, f"{n:,}", _percent(n, stats.failed))
-                for label, n in categories.most_common()
-            ]
-        yield ("Reference F and input loss", *_COUNT_COLUMNS), [
-            (group, *_count_cells(counts)) for group, counts in groups
+        categories = result.decoder_categories
+        group_label = "Reference F and input loss"
+
+    if categories:
+        yield (f"Primary {phase} failure", "Failed", "% of failures"), [
+            (label, f"{n:,}", _percent(n, stats.failed))
+            for label, n in Counter(categories.values()).most_common()
         ]
+    groups = sorted(stats.groups.items(), key=lambda item: (-item[1].failed, item[0]))
+    yield (group_label, *_COUNT_COLUMNS, "% of failures"), [
+        (group, *_count_cells(counts), _percent(counts.failed, stats.failed))
+        for group, counts in groups
+    ]
 
 
 def conformance_tables(results: list[ConformanceResult], mode: str) -> list[Table]:

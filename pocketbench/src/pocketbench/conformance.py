@@ -78,8 +78,9 @@ class ConformanceResult:
     rules: dict[str, str] = field(default_factory=dict)
     results_file: Path | None = None
     phases: dict[str, PhaseResult] = field(default_factory=dict)
-    # One fixed category per failed decoder vector. Raw adapter errors stay in reasons.
+    # One fixed category per failed vector. Raw adapter errors stay in reasons.
     decoder_categories: dict[str, str] = field(default_factory=dict)
+    encoder_categories: dict[str, str] = field(default_factory=dict)
 
     def by_rule(self) -> list[tuple[str, int]]:
         """Encoder failure counts per broken input rule, most frequent first, then those breaking
@@ -172,6 +173,7 @@ def run(
                     result.reasons[out_name] = outcome.reason
                     if phase == "encoder":
                         result.rules[out_name] = outcome.group
+                        result.encoder_categories[out_name] = outcome.category
                     else:
                         result.decoder_categories[out_name] = outcome.category
                 if on_progress and i % 1000 == 0:
@@ -188,7 +190,7 @@ def run(
 class VectorResult:
     group: str  # based on the input and reference alone, independent of the adapter
     reason: str | None = None  # None on a byte-for-byte match
-    category: str = ""  # decoder failures only
+    category: str = ""  # set only on failure
 
 
 def packets_out(vr: VectorRun) -> int | None:
@@ -204,15 +206,30 @@ def _decoder_group(reference: bytes, packet_loss: bool) -> str:
     return f"{width}, " + ("packet loss" if packet_loss else "no packet loss")
 
 
-def _decoder_failure(vr: VectorRun, reference: bytes) -> str:
+def _failure_category(phase: str, vr: VectorRun, reference: bytes) -> str:
+    """Pick one category after the byte comparison has failed."""
     if vr.run.returncode != 0:
         return "execution failure"
-    # A missing container header would otherwise be converted to a zero F trailer.
-    if vr.run.output_error or (vr.run.output is not None and vr.run.output.f is None):
+    output = vr.run.output
+    if vr.run.output_error is not None or (output is not None and output.f is None):
         return "malformed output"
-    if vr.data is None or vr.run.reason != "ok":
+    if output is None or vr.data is None or vr.run.summary is None:
         return "execution failure"
-    return explain.decoder_mismatch(reference, vr.data)
+    if phase == "decoder":
+        if vr.run.reason != "ok":
+            return "execution failure"
+        return explain.decoder_mismatch(reference, vr.data)
+
+    # Rejecting an invalid packet can produce a normal codec stop. Compare the
+    # emitted packet count with the expected prefix before interpreting that stop.
+    if vr.violation is not None:
+        if len(output.records) > vr.violation.t:
+            return "encoded past invalid packet"
+        if len(output.records) < vr.violation.t:
+            return "stopped too early"
+    elif vr.run.summary.get("stopped_at") is not None:
+        return "stopped too early"
+    return "output mismatch"
 
 
 def _check_vector(
@@ -221,11 +238,11 @@ def _check_vector(
 ) -> VectorResult:
     """Classify without re-running the adapter or retaining the vector's bytes."""
     if not expected.is_file():
+        group = "missing reference"
         if phase == "encoder":
             violation = encoder_rules.first_violation(input_file.read_bytes())
-            return VectorResult(violation.rule if violation else encoder_rules.NO_RULE,
-                                "no expected output")
-        return VectorResult("missing reference", "no expected output", "missing reference")
+            group = violation.rule if violation else encoder_rules.NO_RULE
+        return VectorResult(group, "no expected output", "missing reference")
     vr = run_vector(p, phase, input_file, workdir, timeout)
     reference = expected.read_bytes()
     if phase == "encoder":
@@ -235,12 +252,10 @@ def _check_vector(
     if vr.data == reference:
         return VectorResult(group)
     reason = "mismatch" if vr.run.reason == "ok" else vr.run.reason
-    if phase == "decoder":
-        return VectorResult(group, reason, _decoder_failure(vr, reference))
     if vr.violation:
         did = encoder_rules.outcome(vr.violation, packets_out(vr))
         reason += f"; {vr.violation}" + (f", {did}" if did else "")
-    return VectorResult(group, reason)
+    return VectorResult(group, reason, _failure_category(phase, vr, reference))
 
 
 def _write_log(result: ConformanceResult) -> None:
@@ -257,6 +272,7 @@ def _write_log(result: ConformanceResult) -> None:
         "",
     ]
     for name in result.failures:
+        # Encoder reasons already describe the stop relative to the invalid packet.
         category = result.decoder_categories.get(name)
         lines.append(f"{name}  {result.reasons[name]}" + (f"; {category}" if category else ""))
     result.results_file.write_text("\n".join(lines) + "\n", encoding="utf-8")

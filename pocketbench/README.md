@@ -203,17 +203,21 @@ and gives its reason.
 
 The console and `--summary <file>` show totals, passes, failures and pass rates per implementation
 and phase. In `both` mode the overall rate is the fraction of all selected vectors that passed.
-Expand a phase in the GitHub job summary to see the breakdown.
+Expand either phase in the GitHub job summary to see the same two views. The first table
+counts each failure once by its primary category and appears only when there are failures.
+The second groups all vectors by input characteristics, including those that passed.
+Both phases distinguish missing references, execution failures and malformed output.
 
 - **Encoder** groups all vectors by the first input rule they break, including a group for
-  inputs with no detected violation. A pass on invalid input means the codec matched the
-  reference output, which ends just before the invalid packet.
+  inputs with no detected violation. The reference output ends just before the first invalid
+  packet. Matching that prefix is a pass. On a mismatch, emitting too many packets counts as
+  `encoded past invalid packet`, too few as `stopped too early`, and the right number with
+  different bytes as `output mismatch`. With no detected violation, a reported stop counts
+  as `stopped too early` and a completed run with different bytes as `output mismatch`.
 - **Decoder** groups all vectors by the reference field width (`F = 0` or `F > 0`) and whether
-  the input contains a lost packet. Each failed vector also has one primary category. For
-  comparable outputs we check the field width, stream structure and frame count before the
-  first differing status, payload or padding. `F undetermined` means the reference provided
-  a nonzero width and the adapter returned zero. Missing references and execution errors
-  have separate categories.
+  the input contains a lost packet. For comparable outputs we check the field width,
+  stream structure and frame count before the first differing status, payload or padding.
+  `F undetermined` means the reference provided a nonzero width and the adapter returned zero.
 
 Pass rates use all vectors in the row. Failure shares use all failures in that phase.
 An em dash means the denominator was zero.

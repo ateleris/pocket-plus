@@ -185,7 +185,10 @@ class _CannedConformance:
                       "decoder_sequence_00003.raw+large_f"],
             rules={"encoder_sequence_00001.124": "R > 7",
                    "encoder_sequence_00002.124": encoder_rules.NO_RULE},
-            reasons={"decoder_sequence_00003.raw+large_f": "exit 1: private adapter message"},
+            reasons={"encoder_sequence_00001.124": "mismatch; private encoder detail",
+                     "decoder_sequence_00003.raw+large_f": "exit 1: private adapter message"},
+            encoder_categories={"encoder_sequence_00001.124": "encoded past invalid packet",
+                                "encoder_sequence_00002.124": "output mismatch"},
             decoder_categories={"decoder_sequence_00003.raw+large_f": "execution failure"},
             phases={
                 "encoder": PhaseResult(200, 198, {"R > 7": Counts(4, 3),
@@ -218,9 +221,16 @@ def test_conformance_appends_counts_but_no_vector_names_to_the_summary(monkeypat
     assert "| impl-a | Overall | 1,200 | 1,197 | 3 | 99.75% |" in text
     assert "| impl-b | Overall | 1,200 | 1,200 | 0 | 100.00% |" in text
     assert text.count("<details>") == text.count("</details>") == 4
+    assert text.count("| Primary encoder failure | Failed | % of failures |") == 1
+    assert text.count("| Primary decoder failure | Failed | % of failures |") == 1
+    assert "| encoded past invalid packet | 1 | 50.00% |" in text
+    assert "| output mismatch | 1 | 50.00% |" in text
     assert "| R > 7 | 4 | 3 | 1 | 75.00% | 50.00% |" in text
     assert "| execution failure | 1 | 100.00% |" in text
-    assert "| F > 0, packet loss | 1,000 | 999 | 1 | 99.90% |" in text
+    assert "| F > 0, packet loss | 1,000 | 999 | 1 | 99.90% | 100.00% |" in text
+    assert "| no input rule | 200 | 200 | 0 | 100.00% | — |" in text
     for output in (text, _plain(result.output)):
+        assert "Primary encoder failure" in output and "Primary decoder failure" in output
+        assert "encoded past invalid packet" in output and "output mismatch" in output
         assert "execution failure" in output and "99.75%" in output
-        assert "private adapter message" not in output and "sequence_0000" not in output
+        assert "private" not in output and "sequence_0000" not in output
