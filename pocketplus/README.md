@@ -10,7 +10,6 @@ native/                  C project: GenC output + hand-written shared-library sh
 tools/solvers/bin/       z3 and cvc5 for verification — downloaded by install_solvers.sh, git-ignored
 python/                  Python project: ctypes interop + pytest round-trip suite
 build/                   MSBuild glue (GenC + Verify) — no shell scripts
-data/                    private test vectors (git-ignored; see data/README.md)
 ```
 
 ## Prerequisites

@@ -32,7 +32,6 @@
     <Compile Include="pocketplus\verify.py" />
     <Compile Include="tests\conftest.py" />
     <Compile Include="tests\test_roundtrip.py" />
-    <Compile Include="tests\test_data_vectors.py" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="requirements.txt" />

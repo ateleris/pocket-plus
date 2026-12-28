@@ -31,10 +31,6 @@ python/env/
 **/__pycache__/
 .pytest_cache/
 
-# --- Private test vectors (contents are NOT tracked) ---
-/data/*
-!/data/.gitkeep
-!/data/README.md
 /.stainless-cache
 /TestResults
 
