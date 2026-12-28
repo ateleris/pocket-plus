@@ -208,8 +208,12 @@ def _decoder_group(reference: bytes, packet_loss: bool) -> str:
 
 def _failure_category(phase: str, vr: VectorRun, reference: bytes) -> str:
     """Pick one category after the byte comparison has failed."""
+    if vr.run.returncode is None:
+        return "timeout"
+    if vr.run.returncode < 0:
+        return "crash"
     if vr.run.returncode != 0:
-        return "execution failure"
+        return "nonzero exit"
     output = vr.run.output
     if vr.run.output_error is not None or (output is not None and output.f is None):
         return "malformed output"
