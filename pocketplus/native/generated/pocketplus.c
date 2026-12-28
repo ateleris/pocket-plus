@@ -276,7 +276,7 @@ static void differenceFrom(BitArray* mask, int32_t i) {
     BitArray* mask_0 = mask;
     int32_t i_2 = i;
     while (true) {
-        if (i_2 + 1 < size(mask_0)) {
+        if (i_2 < size(mask_0) - 1) {
             xorNext(mask_0, i_2);
             BitArray* mask_0_0 = mask_0;
             int32_t i_2_0 = i_2 + 1;
@@ -880,7 +880,7 @@ static int32_t writeYFrom(BitArray* mask, BitArray* x, int32_t i, BitArray* out,
     BitArray* out_3 = out;
     int32_t pos_5 = pos;
     while (true) {
-        if (i_8 == size(x_2)) {
+        if (i_8 >= size(x_2)) {
             return pos_5;
         } else {
             int32_t next = writeSelected(out_3, pos_5, apply(x_2, i_8), !apply(mask_4, i_8));
@@ -916,7 +916,7 @@ static STAINLESS_FUNC_PURE bool zeroYFrom(BitArray* mask, BitArray* x, int32_t i
     BitArray* x_3 = x;
     int32_t i_9 = i;
     while (true) {
-        if (i_9 == size(x_3)) {
+        if (i_9 >= size(x_3)) {
             return true;
         } else if (apply(x_3, i_9) && !apply(mask_5, i_9)) {
             return false;

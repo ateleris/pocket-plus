@@ -63,7 +63,7 @@ object Extraction {
       Utils.compareIntPreservedByToBigInt(i, 0)
       Utils.compareIntPreservedByToBigInt(i, x.size)
     }
-    if i == x.size then true
+    if i >= x.size then true
     else {
       ghostExpr {
         Utils.additionIntPreservedByToBigInt(i, 1)
@@ -129,7 +129,7 @@ object Extraction {
       Utils.compareIntPreservedByToBigInt(i, 0)
       Utils.compareIntPreservedByToBigInt(i, x.size)
     }
-    if i == x.size then {
+    if i >= x.size then {
       ghostExpr(lemmaWrittenAll(prefix(out, pos), pendingY(mask.toList, x.toList, BigInt(i))))
       pos
     } else {

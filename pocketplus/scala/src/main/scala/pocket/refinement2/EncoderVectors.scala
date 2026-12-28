@@ -204,7 +204,7 @@ object EncoderVectors {
       Utils.additionIntPreservedByToBigInt(i, 1)
       Utils.compareIntPreservedByToBigInt(i + 1, mask.size)
     }
-    if i + 1 < mask.size then {
+    if i < mask.size - 1 then {
       xorNext(mask, i)
       differenceFrom(mask, i + 1)
     }
