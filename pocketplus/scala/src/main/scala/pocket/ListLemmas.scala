@@ -189,6 +189,15 @@ object ListLemmas {
     if pos > 0 then lemmaOverwriteStep(dst.tail, pos - 1, x, xs)
   }.ensuring(_ => overwrite(dst.updated(pos, x), pos + 1, xs) == overwrite(dst, pos, Cons(x, xs)))
 
+  /** The prefix through the end of a copy consists of the old prefix and the source. */
+  @ghost @opaque @inlineOnce
+  def lemmaPrefixAfterOverwrite[A](dst: List[A], pos: BigInt, src: List[A]): Unit = {
+    require(0 <= pos && pos + src.size <= dst.size)
+    decreases(dst)
+    if pos > 0 then lemmaPrefixAfterOverwrite(dst.tail, pos - 1, src)
+    else ListSpecs.appendTakeDrop(src, dst.drop(src.size), src.size)
+  }.ensuring(_ => overwrite(dst, pos, src).take(pos + src.size) == dst.take(pos) ++ src)
+
   @ghost @opaque @inlineOnce
   def lemmaReadOverwrite[A](dst: List[A], pos: BigInt, src: List[A]): Unit = {
     require(0 <= pos && pos + src.size <= dst.size)
