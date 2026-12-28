@@ -23,8 +23,9 @@ lazy val root = (project in file("."))
     adapter := {
       val classpath = (Compile / fullClasspath).value.files.mkString(java.io.File.pathSeparator)
       val launcher = baseDirectory.value / "build" / "adapter"
+      // Conformance runs one JVM per CPU. By default, each could grow to a quarter of the memory.
       IO.write(launcher, s"""#!/bin/sh
-        |exec java -Xss1g -cp '$classpath' pocketplusscala.Adapter "$$@"
+        |exec java -Xss1g -Xmx512m -XX:+UseSerialGC -cp '$classpath' pocketplusscala.Adapter "$$@"
         |""".stripMargin)
       launcher.setExecutable(true)
       launcher

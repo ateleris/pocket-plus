@@ -144,9 +144,8 @@ jobs:
             for impl in "${impls[@]}"; do args+=(--impl "$impl"); done
             conformance "${args[@]}"
           fi
-          # One JVM per vector with -Xss1g: a JVM per CPU exhausts the runner's memory and takes the runner down.
           if [ "$IMPL" = all ] || [ "$IMPL" = pocketplus-scala ]; then
-            conformance --impl pocketplus-scala --jobs 2
+            conformance --impl pocketplus-scala
           fi
 
       # A backup: the runner already empties $RUNNER_TEMP after each job.
