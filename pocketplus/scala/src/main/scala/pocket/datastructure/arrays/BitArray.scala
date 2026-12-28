@@ -85,6 +85,7 @@ case class BitArray(private val data: LArray[UInt], private var isize: Int) {
     @ghost val oldList = toList
     @ghost val oldWords = words
     ghostExpr {
+      unfold(_size)
       unfold(valid)
       unfold(toList)
     }
@@ -98,6 +99,7 @@ case class BitArray(private val data: LArray[UInt], private var isize: Int) {
     ghostExpr({
       assert(words == oldWords.updated(BigInt(i) / WordBits, newWord))
       assert(words.size == oldWords.size)
+      unfold(_size)
       unfold(valid)
       unfold(toList)
       assert(toList == oldList.updated(BigInt(i), v))
