@@ -25,7 +25,7 @@ object Extraction {
 
   /** Appending one selected bit puts it at the front of the extraction. */
   @ghost @opaque @inlineOnce
-  private def lemmaExtractSnoc(a: List[Boolean], b: List[Boolean], bit: Boolean, selected: Boolean): Unit = {
+  private[refinement2] def lemmaExtractSnoc(a: List[Boolean], b: List[Boolean], bit: Boolean, selected: Boolean): Unit = {
     require(a.size == b.size)
     decreases(a)
     if a.nonEmpty then {
@@ -153,7 +153,7 @@ object Extraction {
   }.ensuring(res => written(old(out), out, pos, res, bitExtractionFunction(not(mask.toList).reverse, x.toList.reverse)))
 
   @ghost @opaque @inlineOnce
-  private def lemmaOrAt(x: List[Boolean], mask: List[Boolean], i: BigInt): Unit = {
+  private[refinement2] def lemmaOrAt(x: List[Boolean], mask: List[Boolean], i: BigInt): Unit = {
     require(x.size == mask.size && 0 <= i && i < x.size)
     decreases(i)
     if i > 0 then lemmaOrAt(x.tail, mask.tail, i - 1)

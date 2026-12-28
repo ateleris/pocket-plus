@@ -185,13 +185,25 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     return d;
 }
 
-PP_API int32_t pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
-                             uint8_t* out) {
+static int32_t decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                          uint8_t* out, bool padded) {
     if (!d || !packet || !out) return PP_ERR_ARGUMENT;
     if (packet_bits < 0 || packet_bits > MAX_PACKET_BITS) return PP_ERR_ARGUMENT;
+    if (padded && (packet_bits & 7) != 0) return PP_ERR_ARGUMENT;
     if (!ensure_bits(&d->packet, packet_bits)) return PP_ERR_MEMORY;
     pack_bytes(&d->packet, packet, packet_bits);
-    int32_t res = decodeStep(&d->st, &d->packet, &d->out);
+    int32_t res = padded ? decodePacket(&d->st, &d->packet, &d->out)
+                         : decodeStep(&d->st, &d->packet, &d->out);
     if (res >= 0) unpack_bytes(&d->out, out, d->st.f);
     return res;
+}
+
+PP_API int32_t pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                             uint8_t* out) {
+    return decompress(d, packet, packet_bits, out, false);
+}
+
+PP_API int32_t pp_decompress_packet(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                                    uint8_t* out) {
+    return decompress(d, packet, packet_bits, out, true);
 }

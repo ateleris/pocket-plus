@@ -27,7 +27,7 @@ import pocket.specification.EncDecUtils.isAllZero
   *    mentions ghost state, such as the validity of a `BitArray`, is written with
   *    `StaticChecks.require` and only exists for the prover; so do the class invariants. `ensuring`
   *    comes from `StaticChecks` throughout this file.
-  *  - GenC exports the entry points of R2Encoder and R2Decoder. Only decodeStep is still a stub.
+  *  - GenC exports the entry points of R2Encoder and R2Decoder.
   *  - Every buffer is allocated by the caller, inside the state or passed to the call. Nothing is
   *    allocated here (R-PERF-04) and no call writes outside the state and its output buffer (R-PERF-07).
   *  - Steps return an `Int`: a non-negative number of bits, or a negative error code from [[Errors]].

@@ -173,13 +173,17 @@ static void check_decode_step(int32_t packet_size) {
     DecoderState st = any_decoder_state();
     BitArray packet = any_bits(dec_packet, OUT_WORDS, packet_size);
     BitArray out = any_bits(dec_out, F_WORDS, PP_EVA_F);
-    decodeStep(&st, &packet, &out);
+    if ((packet_size & 7) == 0 && any_bool()) {
+        decodePacket(&st, &packet, &out);
+    } else {
+        decodeStep(&st, &packet, &out);
+    }
 }
 
 /* ---- entry point ---- */
 
 /* Sizes of an output or of a packet: empty, too small for anything, and the worst case of a vector. */
-static const int32_t sizes[] = { 0, 1, 2, 9, OUT_BITS - 1, OUT_BITS };
+static const int32_t sizes[] = { 0, 1, 2, 8, 9, OUT_BITS - 1, OUT_BITS };
 #define SIZES ((int32_t)(sizeof(sizes) / sizeof(sizes[0])))
 
 void eva_main(void) {
@@ -188,7 +192,7 @@ void eva_main(void) {
     check_decoder_init();
     check_encoder_update();
     check_decoder_update();
-    /*@ loop unroll 6; */ /* SIZES */
+    /*@ loop unroll 7; */ /* SIZES */
     for (int32_t i = 0; i < SIZES; i++) {
         check_run_length(sizes[i]);
         check_decode_step(sizes[i]);
