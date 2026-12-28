@@ -53,7 +53,7 @@ object Decoder {
     * delimiting the packets stays outside the codec. Returns None if `bits` does not start with a well formed
     * output vector for the given state.
     *
-    * The returned suffix is the rest of the input, after the bits that were decoded (postcondition), and
+    * A successful decode consumes at least one bit and returns the remaining suffix (postcondition). Also,
     * decoding o_t followed by a suffix is decoding o_t with Decoder.step (theoremDecodePrefixEquivalent).
     *
     * @param st decoder state before o_t
@@ -70,7 +70,7 @@ object Decoder {
   }.ensuring(res => res match {
     case Some((it, nextSt, suffix)) =>
       nextSt.t == st.t + 1 && nextSt.f == st.f && nextSt.itMinusOne == it && it.size == st.f
-      && suffix.size <= bits.size && bits.take(bits.size - suffix.size) ++ suffix == bits
+      && suffix.size < bits.size && bits.take(bits.size - suffix.size) ++ suffix == bits
     case None() => true
   })
 
@@ -92,7 +92,7 @@ object Decoder {
     }: Option[(List[Boolean], DecoderState, List[Boolean])]
   }.ensuring(res => res match {
     case Some((it, nextSt, suffix)) =>
-      decodePrefix(st, packet) == res && suffix.size <= 7 && isAllZero(suffix)
+      decodePrefix(st, packet) == res && suffix.size < packet.size && suffix.size <= 7 && isAllZero(suffix)
     case None() => true
   })
 
@@ -137,96 +137,19 @@ object Decoder {
     decodeFields(st.f, st.itMinusOne, st.mtMinusOne, ot)
   }
 
-  /** The exact packet parser depends only on the previous input, mask and vector width. */
+  /** An exact output vector must leave no bits after the last field. */
   def decodeFields(f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean],
                    ot: List[Boolean]): Option[(List[Boolean], List[Boolean])] = {
     require(1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
-    // ht decoding
-    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
-    if xtSize == -1 then None()
-    else {
-      val (xtEncoded, afterXt) = ot.splitAtIndex(xtSize)
-      val xt: List[Boolean] = RunLengthEncDec.runLengthDecode(xtEncoded, f)
-      if afterXt.size < 4 then None()
-      else {
-        val (vtBits, afterVt) = afterXt.splitAtIndex(4)
-        val vt: BigInt = RunLengthEncDec.decodeNBits(vtBits)
-        val etSize: BigInt = if vt == 0 || isAllZero(xt) then 0 else 1
-        if afterVt.size < etSize then None()
-        else {
-          val (et, afterEt) = afterVt.splitAtIndex(etSize)
-          val ktSize: BigInt = if et == List(true) then hammingWeight(xt) else 0
-          if afterEt.size < ktSize then None()
-          else {
-            val (kt, afterKt) = afterEt.splitAtIndex(ktSize)
-            val ctSize: BigInt = if kt.isEmpty then 0 else 1
-            if afterKt.size < ctSize + 1 then None()
-            else {
-              val (ct, afterCt) = afterKt.splitAtIndex(ctSize)
-              val dt: Boolean = afterCt.head
-              val afterHt = afterCt.tail
-
-              // mask recovered from ht, used when ft = 0
-              val mtFromHt: List[Boolean] =
-                if vt == 0 || isAllZero(xt) then
-                  xor(mtMinusOne, xt.reverse)
-                else {
-                  val yt: List[Boolean] = if et == List(true) then kt else List.fill(hammingWeight(xt))(false)
-                  // Y_t = BE(NOT(M_t).reverse, X_t) (see Encoder.outputVector), so insert it back into NOT(M_{t-1}).reverse
-                  not(RunLengthEncDec.bitInsertionFunction(not(mtMinusOne).reverse, xt, yt)).reverse
-                }
-
-              // qt decoding: (ft, mt, rest of the packet)
-              val qtDecoded: Option[(Boolean, List[Boolean], List[Boolean])] =
-                if dt then
-                  Some((false, mtFromHt, afterHt))
-                else if afterHt.isEmpty then
-                  None()
-                else if afterHt.head == false then
-                  Some((false, mtFromHt, afterHt.tail))
-                else {
-                  val mtDiffSize = RunLengthEncDec.runLengthEncodingSize(afterHt.tail, f)
-                  if mtDiffSize == -1 then None()
-                  else {
-                    val (mtDiffEncoded, afterQt) = afterHt.tail.splitAtIndex(mtDiffSize)
-                    Some((true, maskFromDiff(RunLengthEncDec.runLengthDecode(mtDiffEncoded, f).reverse), afterQt))
-                  }
-                }
-
-              // ut decoding
-              qtDecoded match {
-                case None() => None()
-                case Some((ft, mt, afterQt)) =>
-                  if !dt && afterQt.isEmpty then None()
-                  else {
-                    val rt: Boolean = !dt && afterQt.head
-                    val ut: List[Boolean] = if dt then afterQt else afterQt.tail
-                    if rt then {
-                      if ut.isEmpty then None()
-                      else {
-                        val (count, it) = RunLengthEncDec.countDecodePrefix(ut)
-                        if count == f && it.size == f then Some((it, mt)) else None()
-                      }
-                    } else {
-                      val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
-                      if ut.size == hammingWeight(selector) then
-                        Some((RunLengthEncDec.bitInsertionFunction(itMinusOne, selector, ut), mt))
-                      else
-                        None()
-                    }
-                  }
-              }
-            }
-          }
-        }
-      }
+    decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot) match {
+      case Some((it, mt, Nil())) => Some((it, mt))
+      case _ => None()
     }
   }
 
   /**
-    * decodeFields for an output vector followed by any bits: parses the same fields, and instead of requiring
-    * that u_t ends the list, returns what follows it: I_t has F bits when r_t = 1, and u_t has one bit per one of
-    * the mask (or of X_t OR M_t) otherwise.
+    * Parses one output vector and returns the remaining bits. When r_t = 1, I_t has F bits.
+    * Otherwise u_t has one bit per set bit of the mask (or of X_t OR M_t).
     *
     * @return (it, mt, bits after o_t)
     */
@@ -319,7 +242,7 @@ object Decoder {
       }
     }
   }.ensuring(res => res match {
-    case Some((it, mt, suffix)) => it.size == f && mt.size == f && suffix.size <= ot.size
+    case Some((it, mt, suffix)) => it.size == f && mt.size == f && suffix.size < ot.size
     case None() => true
   })
 
@@ -447,15 +370,15 @@ object Decoder {
   )
 
   /**
-    * First direction of theoremDecodeFieldsPrefixEquivalent:
-    * decodeFieldsPrefix parses an output vector followed by a suffix as decodeFields parses the output vector:
-    * no field is cut by the end of the output vector, so every field is parsed the same when the suffix follows.
+    * Appending bits after a successful prefix decode only extends the returned suffix.
+    * The forward direction of theoremDecodeFieldsPrefixEquivalent uses the case where
+    * the original suffix is empty.
     */
   @ghost @inlineOnce @opaque
   def lemmaDecodeFieldsPrefixComplete(f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean],
                                       ot: List[Boolean], suffix: List[Boolean]): Unit = {
     require(1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
-    require(decodeFields(f, itMinusOne, mtMinusOne, ot).isDefined)
+    require(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot).isDefined)
     requireWitness(lemmaDecodeFieldsPrefixComplete(1, List(false), List(false), witnessPacket, List(true)))
     val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
     RunLengthEncDec.lemmaRunLengthEncodingSizeWithSuffix(ot, suffix, f)
@@ -488,21 +411,27 @@ object Decoder {
       }
     val rt: Boolean = !dt && afterQt.head
     val ut: List[Boolean] = if dt then afterQt else afterQt.tail
+    unfold(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot))
     if rt then {
       // I_t has F >= 1 bits after COUNT(F), so the COUNT is whole in u_t
       val countSize = RunLengthEncDec.countDecodeSize(ut)
-      val (count, it) = RunLengthEncDec.countDecodePrefix(ut)
-      assert(count == f && it.size == f)
+      val (_, afterCount) = RunLengthEncDec.countDecodePrefix(ut)
+      assert(afterCount.size >= f)
       assert(countSize > 0)
-      assert(it == ut.drop(countSize))
+      assert(afterCount == ut.drop(countSize))
       assert(countSize < ut.size)
       RunLengthEncDec.lemmaCountDecodePrefixWithSuffix(ut, suffix)
-      ListUtils.lemmaSplitAtIndexConcatSize(it, suffix, f)
-    } else
-      ListUtils.lemmaSplitAtIndexConcatSize(ut, suffix, ut.size)
+      ListUtils.lemmaSplitAtIndexAppendLeft(afterCount, suffix, f)
+    } else {
+      val (_, mt, _) = decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot).get
+      val ft = !dt && afterHt.head
+      val selector = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+      ListUtils.lemmaSplitAtIndexAppendLeft(ut, suffix, hammingWeight(selector))
+    }
+    unfold(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix))
   }.ensuring(_ => {
-    val (it, mt) = decodeFields(f, itMinusOne, mtMinusOne, ot).get
-    decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix) == Some((it, mt, suffix))
+    val (it, mt, rest) = decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot).get
+    decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix) == Some((it, mt, rest ++ suffix))
   })
 
   /**
@@ -605,6 +534,11 @@ object Decoder {
       ListUtils.lemmaSplitAtIndexConcatSize(countBits, it, countSize)
       assert(RunLengthEncDec.countDecodePrefix(utBits) == (f, it))
     }
+    unfold(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, bits))
+    unfold(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, prefix))
+    unfold(decodeFields(f, itMinusOne, mtMinusOne, prefix))
+    if rt then ListUtils.lemmaSplitAtIndexSize(it)
+    else ListUtils.lemmaSplitAtIndexSize(utBits)
   }.ensuring(_ => {
     val (it, mt, suffix) = decodeFieldsPrefix(f, itMinusOne, mtMinusOne, bits).get
     val decodedPrefix = bits.take(bits.size - suffix.size)

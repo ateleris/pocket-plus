@@ -29,6 +29,12 @@ object ListUtils {
 
   }.ensuring(_ => (l1 ++ l2).splitAtIndex(index) == (l1, l2))
 
+  @ghost @inlineOnce @opaque
+  def lemmaSplitAtIndexSize[A](xs: List[A]): Unit = {
+    ListSpecs.rightUnitAppend(xs)
+    lemmaSplitAtIndexConcatSize(xs, Nil[A](), xs.size)
+  }.ensuring(_ => xs.splitAtIndex(xs.size) == (xs, Nil[A]()))
+
   /** Splitting inside the first list leaves the second one at the end of the right part. */
   @ghost @inlineOnce @opaque
   def lemmaSplitAtIndexAppendLeft[A](l1: List[A], l2: List[A], index: BigInt): Unit = {

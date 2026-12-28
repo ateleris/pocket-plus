@@ -271,11 +271,10 @@ object PocketImperative {
       st.unknownInputs = 0
     }.ensuring(_ => st.t == 0)
 
-    /** One decompression step: consumes exactly one output vector from the front of `packet`, writes I_t
-      * into `out` and returns the number of bits consumed, at most the size of `packet`. Returns
-      * [[Errors.ErrMalformed]] and leaves the state unchanged if the packet fails a validity check
-      * (green book 3.3.6). The caller decides what the remaining bits mean: padding on the packet path,
-      * the next vector on the file path.
+    /** Decodes one output vector from the front of `packet`, writes I_t into `out` and returns the
+      * number of bits consumed. A malformed vector returns [[Errors.ErrMalformed]] with unchanged state.
+      * This prefix operation leaves the suffix unrestricted. Packet decoding must check padding
+      * before committing the new state (green book 3.3.6).
       *
       * @param st decoder state at time step t, updated in place to the state at t+1
       * @param packet received bits, starting with o_t at bit 0

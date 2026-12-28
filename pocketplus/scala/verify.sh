@@ -10,8 +10,9 @@ fi
 # -Dparallel is a JVM system property read by Stainless, not a Stainless option: the launcher
 # forwards $JAVA_OPTS to java and everything else to stainless.Main, which drops -D arguments.
 # Passing it as an argument (as this script used to) ran the VCs one at a time. Override the
-# worker count with PARALLEL=N.
-JAVA_OPTS="-Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
+# worker count with --parallel N.
+# The decoder proofs need a larger stack. Put caller options last so JAVA_OPTS can override it.
+JAVA_OPTS="-Xss512m -Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/specification/RunLengthEncDec.scala\
   ./src/main/scala/pocket/specification/EncoderState.scala\
   ./src/main/scala/pocket/specification/DecoderState.scala\
