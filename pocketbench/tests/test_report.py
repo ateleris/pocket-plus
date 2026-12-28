@@ -210,3 +210,15 @@ def test_validation_markdown_is_a_dataset_by_impl_matrix():
     assert lines[2] == "| Dataset | impl-a | impl-b | cross-impl |"
     assert lines[4] == "| set-1 | pass | **FAIL** compress: stopped: codec error 3 | pass |"
     assert lines[5] == "| set-2 | **FAIL** round-trip: 2 \\| 5 packets not decoded | - | - |"
+
+
+def test_conformance_does_not_round_one_failure_to_a_perfect_score():
+    from pocketbench.conformance import ConformanceResult, PhaseResult
+    from pocketbench.report import conformance_markdown
+
+    result = ConformanceResult(
+        impl="mock", mode="both", total=24900, passed=24899, failed=1,
+        phases={"encoder": PhaseResult(7935, 7934), "decoder": PhaseResult(16965, 16965)},
+    )
+    summary = conformance_markdown([result], "both")
+    assert "| mock | Overall | 24,900 | 24,899 | 1 | 99.996% |" in summary

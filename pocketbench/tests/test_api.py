@@ -202,6 +202,13 @@ def test_conformance_passes_jobs_through(tmp_path):
     assert (r.total, r.failed) == (1, 1)
 
 
+def test_conformance_rejects_a_negative_limit_before_building(tmp_path):
+    from pocketbench.api import ConformanceUnavailable
+
+    with pytest.raises(ConformanceUnavailable, match="limit must be non-negative"):
+        PocketBench(_cfg(tmp_path)).conformance(limit=-1)
+
+
 def test_bench_time_budget_sizes_iterations_and_is_recorded(tmp_path):
     run = PocketBench(_cfg(tmp_path)).bench(warmup=2, iterations=20, time_budget=1e-9)
     assert {m.iterations for m in run.metrics} == {5}

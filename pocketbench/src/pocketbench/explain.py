@@ -24,6 +24,7 @@ function here allowed to touch the filesystem.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -221,15 +222,22 @@ def _at(frames: list[FrameView], index: int) -> FrameView | None:
 # --------------------------------------------------------------------------- parsing
 
 
+def trailer_f(data: bytes) -> int | None:
+    """Read the decoder field width without walking the frames. Zero means unknown."""
+    if len(data) < _TRAILER_BYTES:
+        return None
+    return int.from_bytes(data[-_TRAILER_BYTES:], "big")
+
+
 def parse_frames(data: bytes) -> ParsedStream:
     """Parse a decoder output stream into frames plus its trailing large_f.
 
     A short stream (no room for the trailer) yields large_f 0, no frames, and exact=False.
     """
-    if len(data) < _TRAILER_BYTES:
+    large_f = trailer_f(data)
+    if large_f is None:
         return ParsedStream(large_f=0, frames=[], exact=False)
     body_end = len(data) - _TRAILER_BYTES
-    large_f = int.from_bytes(data[body_end:], "big")
     stride = (large_f + 7) // 8
     frames: list[FrameView] = []
     i = 0
@@ -277,6 +285,48 @@ def _payload_diff_bits(a: FrameView, b: FrameView) -> tuple[int | None, int | No
     return first, last
 
 
+def _frame_diffs(exp: ParsedStream, act: ParsedStream) -> Iterator[FrameDiff]:
+    """Yield divergences in order so a suite run can stop at the first one."""
+    for i in range(max(len(exp.frames), len(act.frames))):
+        e, a = _at(exp.frames, i), _at(act.frames, i)
+        if e == a:
+            continue
+        if e is None or a is None or e.status != a.status:
+            yield FrameDiff(i, e.status if e else None, a.status if a else None)
+        else:
+            yield FrameDiff(i, e.status, a.status, *_payload_diff_bits(e, a))
+
+
+def decoder_mismatch(expected: bytes, actual: bytes) -> str:
+    """Classify unequal outputs by structure, then by the first divergent frame."""
+    expected_f, actual_f = trailer_f(expected), trailer_f(actual)
+    if expected_f is None or actual_f is None:
+        return "malformed output"
+    if expected_f != actual_f:
+        return "F undetermined" if actual_f == 0 else "incorrect nonzero F"
+    exp, act = parse_frames(expected), parse_frames(actual)
+    if not exp.exact or not act.exact:
+        return "malformed output"
+    if len(exp.frames) != len(act.frames):
+        return "incorrect frame count"
+
+    first = next(_frame_diffs(exp, act), None)
+    if first is None:
+        return "other output mismatch"
+    if not first.status_differs:
+        if first.first_diff_bit is None:
+            return "incorrect payload padding"
+        return "incorrect decoded payload"
+    statuses = first.expected_status, first.actual_status
+    if statuses == (STATUS_DECODED, STATUS_UNDECODABLE):
+        return "rejected decodable packet"
+    if statuses == (STATUS_UNDECODABLE, STATUS_DECODED):
+        return "accepted unguaranteed packet"
+    if STATUS_LOST in statuses:
+        return "packet loss disagreement"
+    return "other status mismatch"
+
+
 def diff_decoder(expected: bytes, actual: bytes) -> DecoderDiff:
     """Structurally diff two decoder output streams.
 
@@ -293,28 +343,12 @@ def diff_decoder(expected: bytes, actual: bytes) -> DecoderDiff:
             frames_matching=0, parse_reliable=False,
         )
 
-    diffs: list[FrameDiff] = []
-    matching = 0
-    first_divergence: int | None = None
-    for i in range(max(len(exp.frames), len(act.frames))):
-        e, a = _at(exp.frames, i), _at(act.frames, i)
-        if e is not None and a is not None and e == a:
-            matching += 1
-            continue
-        if first_divergence is None:
-            first_divergence = i
-        e_status = e.status if e else None
-        a_status = a.status if a else None
-        if e_status != a_status:
-            diffs.append(FrameDiff(i, e_status, a_status))
-            continue
-        first_bit, last_bit = _payload_diff_bits(e, a)   # type: ignore[arg-type]
-        diffs.append(FrameDiff(i, e_status, a_status, first_bit, last_bit))
-
+    diffs = list(_frame_diffs(exp, act))
     return DecoderDiff(
         expected_f=exp.large_f, actual_f=act.large_f,
         frames_total=len(exp.frames), actual_frames=len(act.frames),
-        frames_matching=matching, first_divergence=first_divergence, frame_diffs=diffs,
+        frames_matching=max(len(exp.frames), len(act.frames)) - len(diffs),
+        first_divergence=diffs[0].index if diffs else None, frame_diffs=diffs,
     )
 
 

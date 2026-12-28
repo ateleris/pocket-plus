@@ -25,7 +25,6 @@ from pocketbench.api import (
     SelectionError,
     VectorNotFound,
 )
-from pocketbench.conformance import rule_summary
 from pocketbench.explain import summary_lines
 from pocketbench.orchestrate import ImplUnavailable
 
@@ -344,16 +343,8 @@ def conformance(
         console.print("[red]No implementations selected.[/red]")
         raise typer.Exit(code=1)
 
-    table = Table(title=f"Conformance ({mode})", header_style="bold")
-    for col in ("Implementation", "Total", "Passed", "Failed"):
-        table.add_column(col, justify="left" if col == "Implementation" else "right")
-    for r in run.results:
-        table.add_row(r.impl, f"{r.total:,}", f"{r.passed:,}", f"{r.failed:,}")
-    console.print(table)
-    for r in run.results:
-        if r.rules:
-            console.print(f"{r.impl}: encoder failures by input rule: {rule_summary(r)}",
-                          highlight=False)
+    for table in report.conformance_tables(run.results, mode):
+        console.print(table)
     for r in run.results:
         console.print(f"[dim]{r.impl}: full log -> {r.results_file}[/dim]")
     if summary is not None:
