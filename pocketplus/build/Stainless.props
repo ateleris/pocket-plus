@@ -8,11 +8,21 @@
     <ScalaDir>$(RepoRoot)scala\</ScalaDir>
     <ScalaSource>$(RepoRoot)scala\src\main\scala\pocket\PocketImperative.scala</ScalaSource>
     <RunLengthEncDecMutSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\RunLengthEncDecMut.scala</RunLengthEncDecMutSource>
-    <!-- The data structures PocketImperative.scala is built on: GenC compiles them with it. Keep this
+    <ChangeHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\ChangeHistory.scala</ChangeHistorySource>
+    <EncoderVectorsSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\EncoderVectors.scala</EncoderVectorsSource>
+    <FlagHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\FlagHistory.scala</FlagHistorySource>
+    <StateRefinementSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\StateRefinement.scala</StateRefinementSource>
+    <R2EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Encoder.scala</R2EncoderSource>
+    <R2DecoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Decoder.scala</R2DecoderSource>
+    <R1EncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1EncoderState.scala</R1EncoderStateSource>
+    <R1EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1Encoder.scala</R1EncoderSource>
+    <R1EncoderProofSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1EncoderProof.scala</R1EncoderProofSource>
+    <R1DecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1DecoderState.scala</R1DecoderStateSource>
+    <!-- GenC compiles the data structures used by the imperative code. Keep this
          list in sync with gencSources in scala/build.sbt and scala_srcs in native/build.sh. -->
     <BitArraySource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\arrays\BitArray.scala</BitArraySource>
     <UtilsSource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\Utils.scala</UtilsSource>
-    <!-- The functional specification: PocketImperative.scala refers to it in its contracts and ghost
+    <!-- The imperative code refers to the functional specification in its contracts and ghost
          code, so GenC has to read it, but none of it ends up in the C. -->
     <SpecRunLengthEncDecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RunLengthEncDec.scala</SpecRunLengthEncDecSource>
     <SpecEncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncoderState.scala</SpecEncoderStateSource>

@@ -59,9 +59,8 @@ typedef struct {
   BitArray mask;
   BitArray build;
   BitArray changeHistory;
-  uint8_t changeHistoryZero;
   int32_t historyHead;
-  int32_t zeroRunBeyond;
+  uint16_t changeHistoryZero;
   uint16_t newMaskHistory;
   BitArray xt;
   BitArray yt;
@@ -71,7 +70,10 @@ typedef struct {
 
 /* ---------------------- function declarations ----- */
 
+void advanceDecoder(DecoderState* st, BitArray* input);
+void advanceEncoder(EncoderState* st, BitArray* input, bool pt);
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f);
+STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT);
 STAINLESS_FUNC_PURE int32_t decodeStep(DecoderState* st, BitArray* packet, BitArray* out);
 void decoderInit(DecoderState* st);
 STAINLESS_FUNC_PURE int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);

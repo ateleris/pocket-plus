@@ -1,6 +1,6 @@
 /*
  * pp_shim — hand-written, malloc-backed lifecycle + ABI over the GenC-generated POCKET+ codec
- * (scala/src/main/scala/pocket/PocketImperative.scala).
+ * (scala/src/main/scala/pocket/refinement2/).
  *
  * The generated entry points take a state struct full of bit arrays (a (uint32_t*, int32_t) word
  * buffer and a size in bits) that the caller must allocate, and assert their preconditions. This shim hides

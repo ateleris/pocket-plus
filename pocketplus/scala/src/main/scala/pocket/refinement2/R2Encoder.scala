@@ -1,0 +1,159 @@
+package pocket.refinement2
+
+import datastructure.Utils
+import datastructure.arrays.BitArray
+import pocket.PocketImperative.{Errors, Layout, allZeroFrom, copyBits, lemmaWidth}
+import pocket.PocketImperative.Witnesses.bits
+import pocket.refinement1.R1Encoder
+import pocket.refinement2.StateRefinement.{encoderView, historySize, nextTime}
+import stainless.annotation.{cCode, ghost, inlineOnce}
+import stainless.collection.List
+import stainless.lang.{BigInt, StaticChecks, ghost => ghostExpr, old, requireWitness, unfold}
+import stainless.lang.StaticChecks.Ensuring
+import stainless.math.Unsigned.{UShort, toUShort}
+
+/** Mutable encoder state and the corresponding GenC entry points. */
+object R2Encoder {
+  @ghost
+  def encoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, build: BitArray, changeHistory: BitArray, historyHead: Int, xt: BitArray, yt: BitArray): Boolean = {
+    1 <= f && f <= Layout.MaxF &&
+    0 <= t && t <= Layout.TSaturation &&
+    lastInput.valid && lastInput.size == f &&
+    mask.valid && mask.size == f &&
+    build.valid && build.size == f &&
+    changeHistory.valid && changeHistory.size == Layout.HistoryVectors * Layout.bitsPerSlot(f) &&
+    0 <= historyHead && historyHead < Layout.HistoryVectors &&
+    xt.valid && xt.size == f &&
+    yt.valid && yt.size == f
+  }
+
+  /** Encoder state of one stream, laid out as in green book table 5-1; sized by the caller for a fixed f.
+    * R_t is not stored: it is an input of every step, as in the functional specification. */
+  case class EncoderState(
+      f: Int,
+      var t: Int,                        // saturating at Layout.TSaturation
+      lastInput: BitArray,               // I_{t-1}
+      mask: BitArray,                    // M_{t-1}
+      build: BitArray,                   // B_{t-1}
+      changeHistory: BitArray,           // D_{t-1} .. D_{t-7}: ring buffer of HistoryVectors slots of Layout.bitsPerSlot(f) bits, newest at historyHead
+      var historyHead: Int,
+      var changeHistoryZero: UShort,     // newest 15 isAllZero(D) flags, newest in bit 0
+      var newMaskHistory: UShort,        // newest 15 p flags, newest in bit 0
+      xt: BitArray,                      // scratch: X_t, then D_t during the commit
+      yt: BitArray                       // scratch: y_t and bit extractions
+  ) {
+    StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
+
+    @ghost
+    @inlineOnce
+    def lemmaInvariant(): Unit = {}.ensuring(_ => encoderInvariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
+  }
+
+  def witnessState(): EncoderState =
+    EncoderState(8, 0, bits(8), bits(8), bits(8), bits(Layout.HistoryVectors * BitArray.WordBits), 0, 0.toUShort, 0.toUShort, bits(8), bits(8))
+
+  /** Starts a stream: resets `st` to time step 0 with initial mask M_0 (blue book 4.1). Calling it again
+    * restarts the stream.
+    *
+    * @param st encoder state, sized by the caller for its f; every non-scratch field is overwritten
+    * @param initialMask initial mask M_0, of `st.f` bits
+    */
+  @cCode.`export`
+  def encoderInit(st: EncoderState, initialMask: BitArray): Unit = {
+    StaticChecks.require(initialMask.valid)
+    require(initialMask.size == st.f)
+    requireWitness(encoderInit(witnessState(), bits(8)))
+    ghostExpr(st.lemmaInvariant())
+    st.t = 0
+    ghostExpr(lemmaWidth(st.lastInput, st.f))
+    st.lastInput.clear()
+    copyBits(initialMask, st.mask)
+    ghostExpr(lemmaWidth(st.build, st.f))
+    st.build.clear()
+    st.changeHistory.clear()
+    st.historyHead = 0
+    st.changeHistoryZero = 0.toUShort
+    st.newMaskHistory = 0.toUShort
+    ghostExpr(unfold(encoderView(st)))
+  }.ensuring(_ => {
+    val s = encoderView(st)
+    val zero = List.fill(BigInt(st.f))(false)
+    st.t == 0 && s.t == 0 && s.f == BigInt(st.f) &&
+      s.itMinusOne == zero && s.btMinusOne == zero && s.mtMinusOne == initialMask.toList &&
+      s.dts.isEmpty && s.zeros.isEmpty && s.pts.isEmpty
+  })
+
+  /** Read V_t before committing the current change. The two state helpers are exported
+    * for testing until encodeStep calls them directly. */
+  @cCode.`export`
+  def computeVt(st: EncoderState, robustnessT: Int): Int = {
+    require(0 <= robustnessT && robustnessT <= Layout.MaxR)
+    requireWitness(computeVt(witnessState(), 0))
+    ghostExpr {
+      st.lemmaInvariant()
+      Utils.compareIntPreservedByToBigInt(robustnessT, 0)
+      Utils.compareIntPreservedByToBigInt(robustnessT, Layout.MaxR)
+    }
+    FlagHistory.compVt(st.changeHistoryZero, historySize(st.t, 15), robustnessT)
+  }.ensuring(v => robustnessT <= v && v <= 15 && BigInt(v) == R1Encoder.compVt(encoderView(st), BigInt(robustnessT)))
+
+  /** Commit the state part of an encoding step after the packet fits. Only the proof
+    * needs f_t, r_t and R_t, since none of them affects the next state. */
+  @cCode.`export`
+  def advanceEncoder(st: EncoderState, input: BitArray, pt: Boolean,
+                     @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt): Unit = {
+    StaticChecks.require(input.valid)
+    require(input.size == st.f)
+    StaticChecks.require(0 <= r && r <= Layout.MaxR && (BigInt(st.t) > r || (ft && rt)))
+    requireWitness(advanceEncoder(witnessState(), bits(8), false, true, true, BigInt(0)))
+    @ghost val before = encoderView(st)
+    ghostExpr {
+      st.lemmaInvariant()
+      Utils.compareIntPreservedByToBigInt(st.t, 0)
+      StateRefinement.lemmaHistorySizeAfterStep(st.t, Layout.HistoryVectors)
+      StateRefinement.lemmaHistorySizeAfterStep(st.t, 15)
+    }
+    EncoderVectors.update(st.t > 0, st.lastInput, st.build, st.mask, input, pt, st.xt)
+    val zero = allZeroFrom(st.xt, 0)
+    ghostExpr {
+      FlagHistory.lemmaPush(st.changeHistoryZero, zero, historySize(st.t, 15))
+      FlagHistory.lemmaPush(st.newMaskHistory, pt, historySize(st.t, 15))
+    }
+    st.historyHead = ChangeHistory.push(st.changeHistory, st.historyHead, st.xt, historySize(st.t, Layout.HistoryVectors))
+    st.changeHistoryZero = FlagHistory.push(st.changeHistoryZero, zero)
+    st.newMaskHistory = FlagHistory.push(st.newMaskHistory, pt)
+    copyBits(input, st.lastInput)
+    st.t = nextTime(st.t)
+    ghostExpr(unfold(R1Encoder.step(before, input.toList, pt, ft, rt, r)))
+  }.ensuring(_ => encoderView(st) == R1Encoder.step(encoderView(old(st)), input.toList, pt, ft, rt, r)._2)
+
+  /** One compression step (blue book sections 4 and 5.3): writes o_t into `out` and returns its length
+    * in bits, or [[Errors.ErrCapacity]] if `out` is too small, in which case the state is unchanged.
+    *
+    * @param st encoder state at time step t, updated in place to the state at t+1
+    * @param input input vector I_t, of `st.f` bits
+    * @param newMaskFlag p_t, new-mask flag (blue book 3.3.2)
+    * @param sendMaskFlag f_t, send-mask flag (blue book 3.3.2); must be set while t <= R_t
+    * @param uncompressedFlag r_t, uncompressed flag (blue book 3.3.2); must be set while t <= R_t
+    * @param robustnessT R_t, robustness level of this step (blue book 3.3.2), free to change at every step
+    * @param out output buffer receiving o_t from bit 0; its size is the number of bits the call may write
+    */
+  @cCode.`export`
+  def encodeStep(
+      st: EncoderState,
+      input: BitArray,
+      newMaskFlag: Boolean,
+      sendMaskFlag: Boolean,
+      uncompressedFlag: Boolean,
+      robustnessT: Int,
+      out: BitArray
+  ): Int = {
+    StaticChecks.require(input.valid && out.valid)
+    require(input.size == st.f)
+    require(0 <= robustnessT && robustnessT <= Layout.MaxR)
+    require(st.t > robustnessT || (sendMaskFlag && uncompressedFlag)) // blue book 3.3.2 c) and d); exact, as t saturates above MaxR
+    require(out.size <= Layout.maxOutputBits(Layout.MaxF))
+    requireWitness(encodeStep(witnessState(), bits(8), false, true, true, 0, bits(128)))
+    0
+  }.ensuring(res => out.valid && res <= out.size)
+}

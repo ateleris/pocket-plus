@@ -3,12 +3,10 @@
  * See run-eva.sh.
  *
  * Eva analyzes a whole program from an entry point, here eva_main. This driver calls each exported
- * function of pocketplus.h from every state that satisfies its precondition in
- * PocketImperative.scala, so that an alarm of Eva is an undefined behavior that a caller respecting
- * the Scala contract can reach, or an imprecision of the analysis. Only this file is trusted to state
- * the preconditions: the generated C has them as `assert`s when they are executable, which Eva
- * checks, but not the ghost ones (BitArray.valid and the invariants of the states), which are
- * established here.
+ * function of pocketplus.h from every state that satisfies its Scala precondition. An alarm can
+ * indicate undefined behavior reachable by a caller respecting the contract or an imprecision of
+ * the analysis. Eva checks the executable preconditions emitted as assertions in the generated C.
+ * This driver establishes the ghost preconditions (BitArray.valid and the state invariants).
  *
  * The buffers have exactly the size that their BitArray declares, so that Eva reports an access
  * past the end of one. This is why the size of the vectors is a constant: with one driver for every
@@ -29,7 +27,6 @@
 #define MAX_F            65535
 #define MAX_R            7
 #define HISTORY_VECTORS  7
-#define ALL_SLOTS_ZERO   127
 #define T_SATURATION     16
 #define LOSS_SATURATION  16
 
@@ -99,9 +96,8 @@ static EncoderState any_encoder_state(void) {
     st.mask = any_bits(enc_mask, F_WORDS, PP_EVA_F);
     st.build = any_bits(enc_build, F_WORDS, PP_EVA_F);
     st.changeHistory = any_bits(enc_change_history, HISTORY_WORDS, 32 * HISTORY_WORDS);
-    st.changeHistoryZero = (uint8_t)Frama_C_interval(0, ALL_SLOTS_ZERO);
     st.historyHead = Frama_C_interval(0, HISTORY_VECTORS - 1);
-    st.zeroRunBeyond = Frama_C_interval(0, 8);
+    st.changeHistoryZero = (uint16_t)Frama_C_interval(0, 65535);
     st.newMaskHistory = (uint16_t)Frama_C_interval(0, 65535);
     st.xt = any_bits(enc_xt, F_WORDS, PP_EVA_F);
     st.yt = any_bits(enc_yt, F_WORDS, PP_EVA_F);
@@ -112,6 +108,14 @@ static void check_encoder_init(void) {
     EncoderState st = any_encoder_state();
     BitArray initial_mask = any_bits(enc_input, F_WORDS, PP_EVA_F);
     encoderInit(&st, &initial_mask);
+}
+
+/* The state update is independent of the send-mask and uncompressed flags. */
+static void check_encoder_update(void) {
+    EncoderState st = any_encoder_state();
+    BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
+    computeVt(&st, Frama_C_interval(0, MAX_R));
+    advanceEncoder(&st, &input, any_bool());
 }
 
 /* One step from any state, with the robustness level r. Either f_t and r_t are set, or t > r
@@ -157,6 +161,12 @@ static void check_decoder_init(void) {
     decoderInit(&st);
 }
 
+static void check_decoder_update(void) {
+    DecoderState st = any_decoder_state();
+    BitArray input = any_bits(dec_out, F_WORDS, PP_EVA_F);
+    advanceDecoder(&st, &input);
+}
+
 /* One step from any state, on any packet of packet_size bits: the decoder has no precondition on
    the content of the packet. */
 static void check_decode_step(int32_t packet_size) {
@@ -176,6 +186,8 @@ void eva_main(void) {
     check_layout();
     check_encoder_init();
     check_decoder_init();
+    check_encoder_update();
+    check_decoder_update();
     /*@ loop unroll 6; */ /* SIZES */
     for (int32_t i = 0; i < SIZES; i++) {
         check_run_length(sizes[i]);

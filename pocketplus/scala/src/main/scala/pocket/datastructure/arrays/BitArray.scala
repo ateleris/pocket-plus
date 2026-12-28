@@ -84,6 +84,10 @@ case class BitArray(private val data: LArray[UInt], private var isize: Int) {
     })
     @ghost val oldList = toList
     @ghost val oldWords = words
+    ghostExpr {
+      unfold(valid)
+      unfold(toList)
+    }
     val wordIndex = i >>> WordShift
     val mask = Msb >>> (i & BitMask).toUInt
     val word = data(wordIndex)
@@ -94,9 +98,11 @@ case class BitArray(private val data: LArray[UInt], private var isize: Int) {
     ghostExpr({
       assert(words == oldWords.updated(BigInt(i) / WordBits, newWord))
       assert(words.size == oldWords.size)
+      unfold(valid)
+      unfold(toList)
       assert(toList == oldList.updated(BigInt(i), v))
     })
-  }.ensuring(_ => valid && old(this).toList.updated(BigInt(i), v) == toList)
+  }.ensuring(_ => valid && size == old(this).size && old(this).toList.updated(BigInt(i), v) == toList)
 
   @opaque def update(ii: BigInt, v: Boolean): Unit = {
     require(valid)

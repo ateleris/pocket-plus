@@ -145,6 +145,42 @@ to prove that R1 recovers every input and ends in sync.
 The round-trip theorems start from a projected encoder state and its decoder view. The full V0
 state serves as a witness in the proof. Neither R1 step needs it at runtime.
 
+## Mutable state in the second refinement
+
+The second refinement lives in `pocket.refinement2`. The ghost functions in
+[`StateRefinement`](../pocketplus/scala/src/main/scala/pocket/refinement2/StateRefinement.scala)
+read mutable state as an R1 value. This gives a common comparison point with V0, even after
+the clock saturates or a change vector leaves the ring.
+
+| R1 field | Mutable state read by `encoderView` |
+|---|---|
+| `t`, `f` | The clock (saturating at 16) and vector width, converted to `BigInt`. |
+| `itMinusOne`, `btMinusOne`, `mtMinusOne` | The first F bits of `lastInput`, `build` and `mask`, respectively. |
+| `dts(k)` | The first F bits of slot `(historyHead - k) mod 7` in `changeHistory`, for `k < min(t, 7)`. Slots start on word boundaries. |
+| `zeros(k)`, `pts(k)` | Bit k of `changeHistoryZero` and `newMaskHistory`, respectively, for `k < min(t, 15)`. Bit 0 is the newest flag. |
+
+For example, after nine steps, the ring holds D₈ through D₂. With Rₜ = 7,
+the scan starts at bit 7, which records whether D₁ was zero. If D₁ was nonzero,
+Vₜ = 7. Otherwise the scan also counts D₀, which is always zero, giving Vₜ = 9.
+
+`decoderView` reads only `f`, `lastInput` and `mask`. Neither projection reads
+scratch buffers, padding bits or the decoder's loss counters.
+
+[`R2Encoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Encoder.scala) and
+[`R2Decoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Decoder.scala)
+specify the initial views after a start or restart. Before an encoder update,
+`computeVt` agrees with `R1Encoder.compVt`. The postcondition of `advanceEncoder`
+equates the new view with the state returned by `R1Encoder.step` on the old view.
+`advanceDecoder` commits an already reconstructed input and mask. Its postcondition
+gives the R1 state constructed on successful decoding.
+
+The decoder starts with a zero mask. If M₀ is nonzero, the two initial views differ.
+The first packet carries the full mask and input. Reusing the R1 round-trip theorem
+from this initialization will require showing synchronization after that packet.
+
+These contracts cover state changes only. Writing the packet, validating the received
+prefix and padding, and committing only on success remain to be connected to the step entry points.
+
 ## Running the verification and the tests
 
 From `pocketplus/scala/`:

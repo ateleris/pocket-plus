@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the POCKET+ shared library on macOS/Linux (the Unix equivalent of pocketplus.vcxproj):
-# regenerate pocketplus.c from PocketImperative.scala and the data structures it is built on, via
+# regenerate pocketplus.c from the Scala codec and the data structures it is built on, via
 # Stainless GenC when needed, then compile the generated codec + pp_shim into
 # native/build/libpocketplus.{dylib,so}.
 set -euo pipefail
@@ -19,6 +19,16 @@ scala_dir="$repo/scala/src/main/scala/pocket"
 scala_srcs=(
   "$scala_dir/PocketImperative.scala"
   "$scala_dir/imperative/RunLengthEncDecMut.scala"
+  "$scala_dir/refinement2/ChangeHistory.scala"
+  "$scala_dir/refinement2/EncoderVectors.scala"
+  "$scala_dir/refinement2/FlagHistory.scala"
+  "$scala_dir/refinement2/StateRefinement.scala"
+  "$scala_dir/refinement2/R2Encoder.scala"
+  "$scala_dir/refinement2/R2Decoder.scala"
+  "$scala_dir/refinement1/R1EncoderState.scala"
+  "$scala_dir/refinement1/R1Encoder.scala"
+  "$scala_dir/refinement1/R1EncoderProof.scala"
+  "$scala_dir/refinement1/R1DecoderState.scala"
   "$scala_dir/datastructure/arrays/BitArray.scala"
   "$scala_dir/datastructure/Utils.scala"
   "$scala_dir/specification/RunLengthEncDec.scala"
@@ -41,7 +51,7 @@ for src in "${scala_srcs[@]}"; do
   if [ "$src" -nt "$genc_c" ]; then stale=1; fi
 done
 if [ "$stale" = 1 ]; then
-  echo "[GenC] PocketImperative.scala -> pocketplus.c"
+  echo "[GenC] Scala codec -> pocketplus.c"
   # The genc task of scala/build.sbt runs Stainless from its Maven Central JAR, and writes
   # native/generated/pocketplus.{c,h}
   (cd "$repo/scala" && sbt --batch genc)
@@ -80,7 +90,7 @@ fi
 # native/generated/ is machine-written and never hand-edited, so warnings we cannot fix at the
 # Scala source are waived for that file only; the hand-written shim is compiled fully strict.
 #   -Wparentheses:      GenC drops the parentheses the Scala already has around `a || (b && c)`
-#   -Wunused-parameter: temporary, the stub step bodies of PocketImperative.scala ignore their flags
+#   -Wunused-parameter: temporary, the stub step bodies in refinement2 ignore their flags
 genc_waive="-Wno-parentheses -Wno-unused-parameter"
 
 mkdir -p "$here/build"

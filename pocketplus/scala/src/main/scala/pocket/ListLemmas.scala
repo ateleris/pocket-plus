@@ -1,7 +1,7 @@
 package pocket
 
 import stainless.lang.{BigInt, decreases}
-import stainless.annotation.{ghost, inlineOnce, opaque}
+import stainless.annotation.{ghost, inlineOnce, opaque, pure}
 import stainless.collection.{Cons, List, ListSpecs, Nil}
 import stainless.lang.StaticChecks.{Ensuring, assert, require}
 
@@ -157,4 +157,65 @@ object ListLemmas {
       }
     } else ()
   }.ensuring(_ => Cons(x, l).drop(r).takeWhile(p).size <= l.drop(r).takeWhile(p).size + 1)
+
+  /** Replace src.size elements of dst starting at pos, preserving the length. */
+  @ghost @pure
+  def overwrite[A](dst: List[A], pos: BigInt, src: List[A]): List[A] = {
+    require(0 <= pos && pos + src.size <= dst.size)
+    decreases(dst)
+    if pos == 0 then src ++ dst.drop(src.size)
+    else Cons(dst.head, overwrite(dst.tail, pos - 1, src))
+  }.ensuring(_.size == dst.size)
+
+  /** A copy into a destination of the same length replaces the entire list. */
+  @ghost @opaque @inlineOnce
+  def lemmaOverwriteAll[A](dst: List[A], src: List[A]): Unit = {
+    require(dst.size == src.size)
+    assert(dst.drop(src.size) == Nil[A]())
+    ListSpecs.rightUnitAppend(src)
+  }.ensuring(_ => overwrite(dst, 0, src) == src)
+
+  @ghost @opaque @inlineOnce
+  def lemmaOverwriteEmpty[A](dst: List[A], pos: BigInt): Unit = {
+    require(0 <= pos && pos <= dst.size)
+    decreases(dst)
+    if pos > 0 then lemmaOverwriteEmpty(dst.tail, pos - 1)
+  }.ensuring(_ => overwrite(dst, pos, Nil[A]()) == dst)
+
+  @ghost @opaque @inlineOnce
+  def lemmaOverwriteStep[A](dst: List[A], pos: BigInt, x: A, xs: List[A]): Unit = {
+    require(0 <= pos && pos + xs.size < dst.size)
+    decreases(dst)
+    if pos > 0 then lemmaOverwriteStep(dst.tail, pos - 1, x, xs)
+  }.ensuring(_ => overwrite(dst.updated(pos, x), pos + 1, xs) == overwrite(dst, pos, Cons(x, xs)))
+
+  @ghost @opaque @inlineOnce
+  def lemmaReadOverwrite[A](dst: List[A], pos: BigInt, src: List[A]): Unit = {
+    require(0 <= pos && pos + src.size <= dst.size)
+    decreases(dst)
+    if pos > 0 then lemmaReadOverwrite(dst.tail, pos - 1, src)
+    else ListSpecs.appendTakeDrop(src, dst.drop(src.size), src.size)
+  }.ensuring(_ => overwrite(dst, pos, src).drop(pos).take(src.size) == src)
+
+  @ghost @opaque @inlineOnce
+  def lemmaOverwritePreservesDisjointSlice[A](dst: List[A], pos: BigInt, src: List[A], start: BigInt, length: BigInt): Unit = {
+    require(0 <= pos && pos + src.size <= dst.size && 0 <= start && 0 <= length && start + length <= dst.size)
+    require(pos + src.size <= start || start + length <= pos)
+    decreases(dst)
+    if length == 0 then ()
+    else if pos == 0 then {
+      ListSpecs.appendTakeDrop(src, dst.drop(src.size), start)
+      lemmaDropDrop(dst, src.size, start - src.size)
+    } else if start > 0 then
+      lemmaOverwritePreservesDisjointSlice(dst.tail, pos - 1, src, start - 1, length)
+    else
+      lemmaOverwritePreservesDisjointSlice(dst.tail, pos - 1, src, 0, length - 1)
+  }.ensuring(_ => overwrite(dst, pos, src).drop(start).take(length) == dst.drop(start).take(length))
+
+  @ghost @opaque @inlineOnce
+  def lemmaDropCons[A](xs: List[A], i: BigInt): Unit = {
+    require(0 <= i && i < xs.size)
+    decreases(xs)
+    if i > 0 then lemmaDropCons(xs.tail, i - 1)
+  }.ensuring(_ => xs.drop(i) == Cons(xs(i), xs.drop(i + 1)))
 }
