@@ -161,6 +161,17 @@ counts, failures and grouped skip reasons there too, so both show on the workflo
 Run `validate` before trusting `bench` numbers: the benchmark measures speed only and would happily
 report a fast but incorrect codec.
 
+### Synthetic encoder tests
+
+The PR workflow runs the Scala encoder on small synthetic inputs without the licensed suite.
+To add a case, use `raw_config` from `tests/encoder_vectors.py` to supply the field width, a sequence
+of `(flag, field)` pairs and an optional initial mask. It writes the bytes verbatim so a test can
+set invalid padding bits. Run just the padding cases from `pocketbench/` with
+
+```bash
+uv run python -m pytest tests/test_encoder_rules_match_the_spec.py -k padding
+```
+
 ## Profiling memory
 
 `pocket-bench profile` measures peak memory and compression ratio, complementing `bench`:

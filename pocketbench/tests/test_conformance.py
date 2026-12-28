@@ -10,6 +10,7 @@ from pocketbench import adapter, conformance
 from pocketbench.adapter.discovery import discover_adapters
 from pocketbench.orchestrate import Prepared
 from tests.conftest import scripted_adapter
+from tests.encoder_vectors import raw_config
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -23,8 +24,7 @@ def _mock_prepared() -> Prepared:
 # 0x50 (f and r) at t = 0 satisfies the init phase for R = 0, so a default vector breaks no input rule.
 def _raw_config(fields: list[bytes], flags: list[int] | None = None, f: int = 16) -> bytes:
     flags = flags or [0x50] + [0] * (len(fields) - 1)
-    body = b"".join(bytes([fl]) + fd for fl, fd in zip(flags, fields))
-    return f.to_bytes(4, "big") + bytes((f + 7) // 8) + body
+    return raw_config(f, zip(flags, fields))
 
 
 def _vector(data_dir: Path, phase: str, stem: str, payload: bytes) -> None:

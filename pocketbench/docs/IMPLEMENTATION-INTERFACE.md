@@ -139,6 +139,12 @@ The one exception is pocketplus-scala: the specification's preconditions are pro
 not checked at run time, so its adapter refuses input outside them as not representable, using the
 specification's own `EncoderState.paramsInvariant` (F in 1..65535) and `Encoder.paramsTraceValid`
 (R_t <= 7, f_t = r_t = 1 while t <= R_t).
+
+The Scala implementation reads the initial mask `M_0` and each input field `I_t` with
+`pocket.format.PackedBits.readField`. It checks that the unused low bits of the last byte are
+zero before unpacking the F data bits. Nonzero padding in the mask stops compression at record 0.
+Nonzero padding in field t stops it at record t + 1 and preserves all earlier packets.
+
 `tests/test_encoder_rules_match_the_spec.py` checks that it stops exactly where `encoder_rules.py`
 finds the first broken rule. Every other codec must handle such input itself.
 `tests/test_malformed_input.py` feeds every adapter invalid flags, an invalid F, and truncated,
