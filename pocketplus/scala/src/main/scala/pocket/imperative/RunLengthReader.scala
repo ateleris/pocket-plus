@@ -142,12 +142,13 @@ object RunLengthReader {
         } else {
           val count = CountReader.readCountKnownSize(packet, pos, width)
           ghostExpr(compareIntPreservedByToBigInt(count, n))
-          if count > n then {
+          // Check the destination index directly so Eva retains the bound at the update.
+          val remaining = n - count
+          if remaining < 0 then {
             ghostExpr(check(result._1 == -1))
             Errors.ErrMalformed
           } else {
             val next = pos + width
-            val remaining = n - count
             @ghost val length = out.size
             ghostExpr {
               check(pos < next && next <= packet.size && 0 <= remaining && remaining < n)

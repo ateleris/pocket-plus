@@ -326,11 +326,11 @@ static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray*
                 return ErrMalformed;
             } else {
                 int32_t count = readCountKnownSize(packet_2, pos_3, width);
-                if (count > n_1) {
+                int32_t remaining = n_1 - count;
+                if (remaining < 0) {
                     return ErrMalformed;
                 } else {
                     int32_t next = pos_3 + width;
-                    int32_t remaining = n_1 - count;
                     BitArray_update(out_2, remaining, true);
                     BitArray* packet_2_0 = packet_2;
                     int32_t pos_3_0 = next;
