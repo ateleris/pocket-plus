@@ -202,7 +202,7 @@ Notes:
 uv run pocket-bench conformance --impl reference-c --mode encoder
 uv run pocket-bench conformance --impl reference-c --mode both --no-build
 uv run pocket-bench conformance --impl reference-c --limit 200   # quick smoke test
-uv run pocket-bench conformance --impl pocketplus-scala --mode both --limit 100 --jobs 2
+uv run pocket-bench conformance --impl pocketplus-scala --mode both --limit 100
 ```
 
 These vectors are **not** pocketbench datasets: they are self-describing `.raw+config` files
