@@ -10,6 +10,8 @@
     <RunLengthEncDecMutSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\RunLengthEncDecMut.scala</RunLengthEncDecMutSource>
     <ChangeHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\ChangeHistory.scala</ChangeHistorySource>
     <EncoderVectorsSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\EncoderVectors.scala</EncoderVectorsSource>
+    <ExtractionSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\Extraction.scala</ExtractionSource>
+    <PacketWriterSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketWriter.scala</PacketWriterSource>
     <FlagHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\FlagHistory.scala</FlagHistorySource>
     <StateRefinementSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\StateRefinement.scala</StateRefinementSource>
     <R2EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Encoder.scala</R2EncoderSource>

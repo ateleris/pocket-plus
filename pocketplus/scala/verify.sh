@@ -35,6 +35,8 @@ JAVA_OPTS="-Xss512m -Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/imperative/RunLengthEncDecMut.scala\
   ./src/main/scala/pocket/refinement2/ChangeHistory.scala\
   ./src/main/scala/pocket/refinement2/EncoderVectors.scala\
+  ./src/main/scala/pocket/refinement2/Extraction.scala\
+  ./src/main/scala/pocket/refinement2/PacketWriter.scala\
   ./src/main/scala/pocket/refinement2/FlagHistory.scala\
   ./src/main/scala/pocket/refinement2/StateRefinement.scala\
   ./src/main/scala/pocket/refinement2/R2Encoder.scala\

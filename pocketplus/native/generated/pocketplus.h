@@ -76,7 +76,7 @@ STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f);
 STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT);
 STAINLESS_FUNC_PURE int32_t decodeStep(DecoderState* st, BitArray* packet, BitArray* out);
 void decoderInit(DecoderState* st);
-STAINLESS_FUNC_PURE int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);
+int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);
 void encoderInit(EncoderState* st, BitArray* initialMask);
 STAINLESS_FUNC_PURE int32_t maxOutputBits(int32_t f);
 STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f);

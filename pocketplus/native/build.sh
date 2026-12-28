@@ -21,6 +21,8 @@ scala_srcs=(
   "$scala_dir/imperative/RunLengthEncDecMut.scala"
   "$scala_dir/refinement2/ChangeHistory.scala"
   "$scala_dir/refinement2/EncoderVectors.scala"
+  "$scala_dir/refinement2/Extraction.scala"
+  "$scala_dir/refinement2/PacketWriter.scala"
   "$scala_dir/refinement2/FlagHistory.scala"
   "$scala_dir/refinement2/StateRefinement.scala"
   "$scala_dir/refinement2/R2Encoder.scala"
@@ -90,7 +92,7 @@ fi
 # native/generated/ is machine-written and never hand-edited, so warnings we cannot fix at the
 # Scala source are waived for that file only; the hand-written shim is compiled fully strict.
 #   -Wparentheses:      GenC drops the parentheses the Scala already has around `a || (b && c)`
-#   -Wunused-parameter: temporary, the stub step bodies in refinement2 ignore their flags
+#   -Wunused-parameter: temporary, the decodeStep stub ignores its arguments
 genc_waive="-Wno-parentheses -Wno-unused-parameter"
 
 mkdir -p "$here/build"
