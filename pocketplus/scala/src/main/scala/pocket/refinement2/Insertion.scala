@@ -2,7 +2,7 @@ package pocket.refinement2
 
 import datastructure.Utils
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaAppendCons, lemmaDropCons, lemmaUpdatedTakeSnoc}
+import pocket.ListLemmas.{lemmaAppendCons, lemmaDropCons, lemmaReverseUpdated, lemmaTakeAtLeastSize, lemmaUpdatedTakeSnoc}
 import pocket.PocketImperative.{Errors, Layout, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
 import pocket.specification.BitVectors.{equalWhereSelectIsZero, hammingWeight, not, or}
@@ -108,34 +108,15 @@ object Insertion {
   }.ensuring(_ => not(xs)(i) == !xs(i) && not(xs.updated(i, bit)) == not(xs).updated(i, !bit))
 
   @ghost @opaque @inlineOnce
-  private def lemmaReverseAt(xs: List[Boolean], i: BigInt, bit: Boolean): Unit = {
-    require(0 <= i && i < xs.size)
-    decreases(i)
-    val j = xs.size - 1 - i
-    ListSpecs.reverseIndex(xs, i)
-    ListSpecs.reverseIndex(xs, j)
-    assert(xs.reverse(j) == xs(i))
-    assert(xs.reverse == xs.tail.reverse ++ List(xs.head))
-    ListSpecs.appendUpdate(xs.tail.reverse, List(xs.head), j, bit)
-    if i > 0 then {
-      lemmaReverseAt(xs.tail, i - 1, bit)
-      assert(xs.reverse.updated(j, bit) == xs.tail.reverse.updated(j, bit) ++ List(xs.head))
-    } else {
-      assert(xs.reverse.updated(j, bit) == xs.tail.reverse ++ List(bit))
-    }
-  }.ensuring(_ => xs.reverse(xs.size - 1 - i) == xs(i) &&
-    xs.updated(i, bit).reverse == xs.reverse.updated(xs.size - 1 - i, bit))
-
-  @ghost @opaque @inlineOnce
   private def lemmaAt(base: List[Boolean], mask: List[Boolean], x: List[Boolean], includeX: Boolean,
                       forMask: Boolean, i: BigInt, j: BigInt): Unit = {
     require(base.size == mask.size && base.size == x.size)
     require(0 <= i && i < base.size && j == (if forMask then i else base.size - 1 - i))
     if forMask then lemmaNotAt(base, j, false)
     else {
-      lemmaReverseAt(base, j, false)
+      ListSpecs.reverseIndex(base, i)
       if includeX then Extraction.lemmaOrAt(x, mask, j)
-      lemmaReverseAt(if includeX then or(x, mask) else mask, j, false)
+      ListSpecs.reverseIndex(if includeX then or(x, mask) else mask, i)
     }
   }.ensuring(_ => orient(base, forMask)(i) == (base(j) != forMask) &&
     select(mask, x, includeX, forMask)(i) == (if forMask then x(j) else mask(j) || (includeX && x(j))))
@@ -144,7 +125,7 @@ object Insertion {
   private def lemmaOrientedUpdate(out: List[Boolean], forMask: Boolean, i: BigInt, j: BigInt, value: Boolean): Unit = {
     require(0 <= i && i < out.size && j == (if forMask then i else out.size - 1 - i))
     if forMask then lemmaNotAt(out, j, value)
-    else lemmaReverseAt(out, j, value)
+    else lemmaReverseUpdated(out, j, value)
   }.ensuring(_ => orient(out.updated(j, value), forMask) == orient(out, forMask).updated(i, value != forMask))
 
   /** Absolute cursor required to finish the scan, also defined for short packets. */
@@ -166,7 +147,7 @@ object Insertion {
     require(base.size == selector.size && out.size == base.size && i == out.size)
     unfold(endAt(selector, read, i, pos))
     unfold(finish(base, selector, packet, out, read, i, pos))
-    ListSpecs.appendTakeDrop(out, Nil[Boolean](), i)
+    lemmaTakeAtLeastSize(out, i)
     ListSpecs.rightUnitAppend(out)
     ()
   }.ensuring(_ => endAt(selector, read, i, pos) == pos && finish(base, selector, packet, out, read, i, pos) == out)

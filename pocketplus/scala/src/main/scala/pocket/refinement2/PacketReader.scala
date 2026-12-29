@@ -2,7 +2,7 @@ package pocket.refinement2
 
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.lemmaDropDrop
+import pocket.ListLemmas.{lemmaDropDrop, lemmaTakeAtLeastSize}
 import pocket.PocketImperative.{Errors, Layout, allZeroFrom, lemmaNextBit, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
 import pocket.imperative.CountReader.{countSize, readBits, readCountKnownSize}
@@ -49,10 +49,15 @@ object PacketReader {
     requireWitness(lemmaConsumed(bits(8), 0, 4, 4))
     compareIntPreservedByToBigInt(pos, 0)
     compareIntPreservedByToBigInt(pos, end)
+    compareIntPreservedByToBigInt(end, packet.size)
+    lemmaWidth(packet, packet.size)
     lemmaDropDrop(packet.toList, BigInt(pos), n)
-  }.ensuring(_ => packet.toList.drop(BigInt(pos)).splitAtIndex(n) ==
-    (packet.toList.drop(BigInt(pos)).take(n), packet.toList.drop(BigInt(end))) &&
-    packet.toList.drop(BigInt(pos)).drop(n) == packet.toList.drop(BigInt(end)) && (pos == end) == (n == 0))
+  }.ensuring(_ => {
+    val data = packet.toList.drop(BigInt(pos))
+    val rest = packet.toList.drop(BigInt(end))
+    n <= data.size && data.take(n).nonEmpty == (pos != end) &&
+      data.splitAtIndex(n) == (data.take(n), rest) && data.drop(n) == rest && (pos == end) == (n == 0)
+  })
 
   /** An absent flag defaults to false and consumes no bits. */
   @opaque @inlineOnce
@@ -393,10 +398,7 @@ object PacketReader {
       }
       val end = if hasE then Insertion.readMask(packet, start, previous, x, sendY, mask, base)
       else {
-        ghostExpr {
-          ListSpecs.appendTakeDrop(previous.toList, Nil[Boolean](), previous.toList.size)
-          ListSpecs.rightUnitAppend(previous.toList)
-        }
+        ghostExpr(lemmaTakeAtLeastSize(previous.toList, previous.toList.size))
         DecoderVectors.readVector(previous, 0, x, true, mask)
         ghostExpr(check(mask.toList == xor(previous.toList, x.toList)))
         start
@@ -407,7 +409,6 @@ object PacketReader {
       } else {
         ghostExpr {
           lemmaConsumed(packet, start, end, n)
-          check(n <= k.size && (k.take(n).nonEmpty == (start != end)))
           if hasE then {
             val y = if sendY then k.take(n) else List.fill(weight)(false)
             check(mask.toList == not(bitInsertionFunction(not(previous.toList).reverse, x.toList.reverse, y)).reverse)

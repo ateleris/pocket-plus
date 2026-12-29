@@ -299,8 +299,7 @@ object RunLengthEncDecMut {
   def lemmaPendingAll(x: BitArray): Unit = {
     require(x.valid && x.size <= Layout.MaxF)
     val size = x.size
-    ListSpecs.appendTakeDrop(x.toList, Nil[Boolean](), BigInt(size))
-    ListSpecs.rightUnitAppend(x.toList)
+    ListLemmas.lemmaTakeAtLeastSize(x.toList, BigInt(size))
     unfold(prefix(x, size))
     assert(prefix(x, size) == x.toList)
     unfold(pendingRunLength(x, size, 0))

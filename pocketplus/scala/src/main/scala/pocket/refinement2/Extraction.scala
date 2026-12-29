@@ -2,7 +2,7 @@ package pocket.refinement2
 
 import datastructure.Utils
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaAppendCons, lemmaDropCons, lemmaTakeSnoc}
+import pocket.ListLemmas.{lemmaAppendCons, lemmaDropCons, lemmaTakeAtLeastSize, lemmaTakeSnoc}
 import pocket.PocketImperative.{Errors, Witnesses, lemmaWidth}
 import pocket.imperative.RunLengthEncDecMut.{prefix, writeBit, written}
 import pocket.specification.BitVectors.{not, or}
@@ -218,10 +218,8 @@ object Extraction {
     requireWitness(writeInput(Witnesses.bits(8), Witnesses.bits(8), Witnesses.bits(8), false, Witnesses.bits(8), 0))
     ghostExpr {
       val selector = if includeX then or(x.toList, mask.toList) else mask.toList
-      ListSpecs.appendTakeDrop(input.toList, List[Boolean](), BigInt(input.size))
-      ListSpecs.rightUnitAppend(input.toList)
-      ListSpecs.appendTakeDrop(selector, List[Boolean](), BigInt(input.size))
-      ListSpecs.rightUnitAppend(selector)
+      lemmaTakeAtLeastSize(input.toList, BigInt(input.size))
+      lemmaTakeAtLeastSize(selector, BigInt(input.size))
       assert(pendingInput(input.toList, mask.toList, x.toList, includeX, BigInt(input.size)) ==
         bitExtractionFunction(input.toList, selector))
     }

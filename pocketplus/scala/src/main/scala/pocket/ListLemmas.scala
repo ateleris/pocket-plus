@@ -26,6 +26,16 @@ object ListLemmas {
     }
   }.ensuring(_ => l.updated(i, v).take(i + 1) == l.take(i) ++ List(v))
 
+  /** Updating index i before reversal updates the mirrored index afterwards. */
+  @ghost @inlineOnce @opaque
+  def lemmaReverseUpdated[A](xs: List[A], i: BigInt, value: A): Unit = {
+    require(0 <= i && i < xs.size)
+    decreases(i)
+    val j = xs.size - 1 - i
+    ListSpecs.appendUpdate(xs.tail.reverse, List(xs.head), j, value)
+    if i > 0 then lemmaReverseUpdated(xs.tail, i - 1, value)
+  }.ensuring(_ => xs.updated(i, value).reverse == xs.reverse.updated(xs.size - 1 - i, value))
+
   /** The first i + 1 elements are the first i followed by element i. */
   @ghost @inlineOnce @opaque
   def lemmaTakeSnoc[A](l: List[A], i: BigInt): Unit = {
@@ -57,14 +67,22 @@ object ListLemmas {
     }
   }.ensuring(_ => l.take(n).take(k) == l.take(k))
 
+  /** Taking at least the length of a list returns the whole list. */
+  @ghost @inlineOnce @opaque
+  def lemmaTakeAtLeastSize[A](l: List[A], n: BigInt): Unit = {
+    require(l.size <= n)
+    ListSpecs.appendTakeDrop(l, Nil[A](), n)
+    ListSpecs.rightUnitAppend(l)
+    ()
+  }.ensuring(_ => l.take(n) == l)
+
   /** Capping n at any upper bound on the list size leaves take(n) unchanged. */
   @ghost @inlineOnce @opaque
   def lemmaTakeCappedAtSizeBound[A](l: List[A], n: BigInt, bound: BigInt): Unit = {
     require(l.size <= bound)
     if bound < n then {
-      ListSpecs.appendTakeDrop(l, Nil[A](), bound)
-      ListSpecs.appendTakeDrop(l, Nil[A](), n)
-      ListSpecs.rightUnitAppend(l)
+      lemmaTakeAtLeastSize(l, bound)
+      lemmaTakeAtLeastSize(l, n)
     }
   }.ensuring(_ => l.take(if bound < n then bound else n) == l.take(n))
 
