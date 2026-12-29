@@ -266,6 +266,29 @@ by hₜ is compatible with the full mask of qₜ. `readFields` leaves these in a
 relates it to `Decoder.readHeader`. No extra buffer is needed: `out` is free until uₜ is
 read, so it holds the mask of qₜ while `compareMasks` compares it with the one from hₜ.
 
+### The round trip of a stream
+
+[`R2RoundTripProof`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2RoundTripProof.scala) states the round trip on
+the mutable codecs. `send` and `receive` are the loops that an application writes around
+`encodeStep`, `decodeStep` and `packetLost`. They refine `R1Encoder.encodeTrace` and
+`R1Decoder.decodeTraceWithLoss` for any packets, so the theorems of `R1RoundTripProof`
+apply. Three programs put them together, and their postconditions are the theorems.
+
+| Program | States before | Losses | Result |
+| --- | --- | --- | --- |
+| `roundTrip` | In sync, at any time step | Within the robustness | `lose(inputs, lost)` |
+| `roundTripFromStart` | `encoderInit` with any M₀, `decoderInit` | Within the robustness, also at the start | `lose(inputs, lost)` |
+| `roundTripWithoutLoss` | `encoderInit` with any M₀, `decoderInit` | None | Every input vector |
+
+`lose(inputs, lost)` is the list of input vectors with `None` for those whose packet is lost.
+"Within the robustness" is `RobustnessProof.validTraceWithLoss`, as for V0 and V1. In each
+program the two states are in sync at the end. The result is `None` exactly when some packet
+does not fit in the output buffer. That `maxOutputBits(F)` bits are always enough is not proved.
+
+These programs pass each packet with its exact length to `decodeStep`. For byte-aligned
+packets, `decodePacket` refines `stepWithLoss` with the padding check, but the round trip is
+only proved for `decodeStep`.
+
 ## Running the verification and the tests
 
 From `pocketplus/scala/`:

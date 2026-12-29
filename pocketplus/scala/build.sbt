@@ -45,6 +45,7 @@ val verifiedSources = Seq(
   "refinement2/R2Encoder.scala",
   "refinement2/R2DecoderProof.scala",
   "refinement2/R2Decoder.scala",
+  "refinement2/R2RoundTripProof.scala",
   "PocketExecSpecLemmas.scala",
   "ListLemmas.scala",
   "datastructure/arrays/BitArray.scala",
