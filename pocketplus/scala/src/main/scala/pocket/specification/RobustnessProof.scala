@@ -707,7 +707,7 @@ object RobustnessProof {
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
-    val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+    val selector: List[Boolean] = if ct == List(true) then or(xt.reverse, mt) else mt
     RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
 
     if !(ft && rt) then {
