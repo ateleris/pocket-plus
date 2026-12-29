@@ -333,7 +333,7 @@ object RoundTripProof {
     require(ut == (if dt then afterQt else afterQt.tail))
     require(
       if !dt && afterQt.head then !ut.isEmpty && RunLengthEncDec.countDecodePrefix(ut) == (st.f, it) && it.size == st.f
-      else selector == (if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt)
+      else selector == (if ct == List(true) then or(xt.reverse, mt) else mt)
         && ut.size == hammingWeight(selector)
         && RunLengthEncDec.bitInsertionFunction(st.itMinusOne, selector, ut) == it
     )
@@ -412,7 +412,7 @@ object RoundTripProof {
     require(kt.isEmpty == ct.isEmpty && (ct.isEmpty || ct.size == 1))
     require(dt == (!ft && !rt))
     require(qt == (if dt then List[Boolean]() else if ft then List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse) else List(false)))
-    require(selector == (if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt))
+    require(selector == (if ct == List(true) then or(xt.reverse, mt) else mt))
     require(
       if rt then ut == List(true) ++ RunLengthEncDec.countEncode(st.f) ++ it
       else if dt then ut == RunLengthEncDec.bitExtractionFunction(it, selector)
@@ -611,7 +611,7 @@ object RoundTripProof {
     assert(Encoder.assemblePacket(f, it, pt, ft, rt, mt, dvect, ds, vt, params.pts) == ht ++ qt ++ ut)
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
-    val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+    val selector: List[Boolean] = if ct == List(true) then or(xt.reverse, mt) else mt
     RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
 
     // M_t recovered from h_t: f_t = 0 implies t > R_t >= 0, so D_t = M_t XOR M_{t-1}

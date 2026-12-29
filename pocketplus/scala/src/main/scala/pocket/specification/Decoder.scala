@@ -398,7 +398,13 @@ object Decoder {
                         } else None()
                       }
                     } else {
-                      val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+                      // r_t = 0: u_t carries the bits of I_t at the ones of M_t, or of X_t OR M_t when c_t = 1.
+                      // The widening depends on c_t alone. Bluebook 5.3.3.3 (eq. 22) writes it for d_t = 1 and
+                      // for f_t = 1, which are all the output vectors of an encoder with r_t = 0, since d_t = 1
+                      // when f_t = r_t = 0 (5.3.2.1). An output vector with d_t = 0, f_t = 0, r_t = 0 and c_t = 1
+                      // would fall in the "otherwise" case of eq. 22 and use M_t; the reference decoder of the
+                      // yellow book test vectors (CCSDS 124.0-Y-1, section 3.3) and pocketrust widen it too.
+                      val selector: List[Boolean] = if ct == List(true) then or(xt.reverse, mt) else mt
                       val utSize = hammingWeight(selector)
                       if ut.size >= utSize then {
                         val (utBits, suffix) = ut.splitAtIndex(utSize)
@@ -597,7 +603,7 @@ object Decoder {
     } else {
       val (_, mt, _) = decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot).get
       val ft = !dt && afterHt.head
-      val selector = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+      val selector = if ct == List(true) then or(xt.reverse, mt) else mt
       ListUtils.lemmaSplitAtIndexAppendLeft(ut, suffix, hammingWeight(selector))
     }
     unfold(decodeFieldsPrefix(f, itMinusOne, mtMinusOne, ot ++ suffix))
@@ -643,7 +649,7 @@ object Decoder {
     val rt: Boolean = !dt && afterQt.head
     val ut: List[Boolean] = if dt then afterQt else afterQt.tail
     val countSize: BigInt = if rt then RunLengthEncDec.countDecodeSize(ut) else 0
-    val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt
+    val selector: List[Boolean] = if ct == List(true) then or(xt.reverse, mt) else mt
     // u_t without the suffix, and COUNT(F) when r_t = 1
     val utSplit: (List[Boolean], List[Boolean]) =
       if rt then {
