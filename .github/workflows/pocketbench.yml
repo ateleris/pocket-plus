@@ -3,9 +3,9 @@ name: pocketbench
 # CI for the pocketbench harness (pocketbench/). The pocketplus codec has its own workflow,
 # ci.yml; both live here at the repo root, the only place GitHub reads workflows from.
 #
-# CI NEVER runs `conformance` (the licensed UAB/CNES yellow book must not be uploaded to
-# GitHub-hosted runners) nor `bench` / `profile` (perf numbers are not meaningful on shared
-# runners).
+# `conformance` runs only in conformance.yml, on manual trigger, since it needs the licensed
+# UAB/CNES yellow book. Neither workflow runs `bench` / `profile` (perf numbers are not meaningful
+# on a shared runner).
 #
 # Nothing here needs a secret, so both jobs also run on pull requests from forks.
 
@@ -23,6 +23,9 @@ concurrency:
 # repo is ever nested in this one. pocketrust lives in THIS repo and needs no checkout.
 # Pin CCSDS124_REF to a tag or SHA to freeze the reference.
 env:
+  # Without it, coursier waits minutes for each download that Maven Central refuses (HTTP 429) before it
+  # tries the mirror of project/repositories.
+  COURSIER_MAX_THROTTLE_WAIT: 30s
   CCSDS124_REPO: tanagraspace/ccsds124
   CCSDS124_REF: main
 
@@ -55,6 +58,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - uses: sbt/setup-sbt@v1
 
       # No ccsds124 checkout in this job, so everything that needs it skips rather than fails: the
@@ -110,6 +118,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # Restores the downloads of sbt and of its launcher: Maven Central limits their rate (HTTP 429).
+      - name: Cache sbt dependencies
+        uses: coursier/cache-action@v9
+        with:
+          extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - uses: sbt/setup-sbt@v1
 
       # Every adapter except pocketplus, for the reason given in the unit job.

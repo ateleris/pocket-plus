@@ -2,7 +2,7 @@ package pocket.test
 
 import stainless.collection.{List as SList, Nil as SNil}
 import stainless.lang.{Some as SSome}
-import pocket.specification.{Encoder, Decoder, EncoderState, DecoderState}
+import pocket.specification.{Encoder, Decoder, EncoderState, DecoderState, EncDecUtils}
 
 /** Round-trips randomized packet sequences through the specification's Encoder.step and Decoder.step. */
 object RoundTripTest {
@@ -12,8 +12,8 @@ object RoundTripTest {
   case class Failure(step: Int, f: BigInt, pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt, expected: String, got: String)
 
   /** Encodes and decodes `steps` random input vectors of size f, drawn from `seed` along with M_0 and the
-    * per-step parameters (R_t, p_t, f_t, r_t). Checks that every step recovers I_t and that the decoder stays
-    * in sync with the encoder. */
+    * per-step parameters (R_t, p_t, f_t, r_t). Checks that every step recovers I_t, that the decoder stays in sync with the encoder, and that the
+    * byte-aligned decoder agrees on the padded packet. */
   def runSequence(f: Int, steps: Int, seed: Long): Option[Failure] = {
     import EncoderState.build0
     import DecoderState.decoderView
@@ -42,10 +42,14 @@ object RoundTripTest {
       val ft = forced || rnd.nextInt(4) == 0
       val rt = forced || rnd.nextInt(5) == 0
       val (packet, nextParams) = Encoder.step(params, it, pt, ft, rt, robustnessT)
-      val (res, nextSt) = Decoder.step(st, SSome(packet))
+      val (res, nextSt) = Decoder.step(st, packet)
+      // The packet in whole bytes decodes to the same, and gives back the padding
+      val padding = SList.fill(EncDecUtils.paddingSize(packet.size))(false)
+      val byteAligned = res.isEmpty || Decoder.decodePacket(st, EncDecUtils.padToByte(packet)) == SSome((res.get, nextSt, padding))
 
       res match {
-        case SSome(got) if got == it && nextSt == decoderView(nextParams) => ()
+        case SSome(got) if got == it && nextSt == decoderView(nextParams) && byteAligned => ()
+        case SSome(got) if !byteAligned => failure = Some(Failure(t, F, pt, ft, rt, robustnessT, bits(it), "a different result from the byte-aligned decoder"))
         case SSome(got) => failure = Some(Failure(t, F, pt, ft, rt, robustnessT, bits(it), bits(got)))
         case _ => failure = Some(Failure(t, F, pt, ft, rt, robustnessT, bits(it), "None"))
       }
@@ -71,9 +75,9 @@ object RoundTripTest {
     )
     val (packet, _) = Encoder.step(params, SList.fill(F)(true), pt = true, ft = true, rt = true, robustnessT = 0)
     val st = DecoderState(0, F, build0(F), build0(F))
-    Decoder.step(st, SSome(packet))._1 == SSome(SList.fill(F)(true)) &&
-      Decoder.step(st, SSome(packet ++ SList(false)))._1.isEmpty &&
-      Decoder.step(st, SSome(packet.take(packet.size - 1)))._1.isEmpty
+    Decoder.step(st, packet)._1 == SSome(SList.fill(F)(true)) &&
+      Decoder.step(st, packet ++ SList(false))._1.isEmpty &&
+      Decoder.step(st, packet.take(packet.size - 1))._1.isEmpty
   }
 
   /** Optional first argument: path of the throughput CSV (default target/roundtrip-throughput.csv). */

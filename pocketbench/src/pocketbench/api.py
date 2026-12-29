@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pocketbench import adapter, conformance, explain as explain_mod, orchestrate, profiling, report
-from pocketbench import encoder_rules
 from pocketbench import sweep as sweep_mod
 from pocketbench import validate as validate_mod
 from pocketbench.benchmark import BenchMetrics, BuildInfo
@@ -91,7 +90,7 @@ class BuildOutcome:
 
     impl: str
     ok: bool
-    stderr: str
+    output: str
 
 
 @dataclass
@@ -309,7 +308,7 @@ class PocketBench:
         for d in self._select_impls(impls, "build"):
             msg(f"building {d.manifest.name}")
             result = adapter.build(d, max_packet_bits=bits)
-            outcomes.append(BuildOutcome(d.manifest.name, result.ok, result.stderr.strip()))
+            outcomes.append(BuildOutcome(d.manifest.name, result.ok, result.output.strip()))
         return BuildRun(outcomes)
 
     def validate(
@@ -390,7 +389,7 @@ class PocketBench:
                     msg(f"rebuilding {p.name} for F <= {bits} bits")
                     result = adapter.build(p.adapter, max_packet_bits=bits)
                     if not result.ok:
-                        msg(f"{p.name}: rebuild for {bits} bits failed: {result.stderr.strip()}")
+                        msg(f"{p.name}: rebuild for {bits} bits failed: {result.output.strip()}")
                         continue
                     # Self-reported limitations name the compiled-in size, so re-read them.
                     p = Prepared(adapter=p.adapter, capabilities=adapter.capabilities(p.adapter))
@@ -458,6 +457,8 @@ class PocketBench:
         """
         if mode not in ("encoder", "decoder", "both"):
             raise ConformanceUnavailable("mode must be encoder, decoder or both")
+        if limit < 0:
+            raise ConformanceUnavailable("limit must be non-negative (0 = all vectors)")
         suite = self.config.conformance_suite
         if suite is None:
             raise ConformanceUnavailable(
@@ -468,7 +469,6 @@ class PocketBench:
 
         msg = self._message_cb(on_message)
         progress = self._progress_cb(on_progress)
-        manifest = conformance.load_manifest(suite.manifest)
         prepared = self._prepare(
             impls, command="conformance", build=build, max_packet_bits=None, on_message=msg
         )
@@ -484,7 +484,6 @@ class PocketBench:
                     conformance.run(
                         p,
                         data_dir=suite.data_dir,
-                        manifest=manifest,
                         mode=mode,
                         results_file=results_file,
                         limit=limit or None,
@@ -593,8 +592,7 @@ class PocketBench:
                         expected=v.expected_path.read_bytes(),
                         actual=vr.data or b"",
                         reason="" if vr.run.completed else vr.run.reason,
-                        violation=encoder_rules.first_violation(v.input_path.read_bytes())
-                        if v.phase == "encoder" else None,
+                        violation=vr.violation,
                         packets_out=conformance.packets_out(vr),
                     ))
         return ExplainRun(results=results)

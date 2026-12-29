@@ -150,7 +150,7 @@ object RobustnessProof {
     lemmaRoundTripAfterLosses(cs, cs.itMinusOne, cs.mtMinusOne, 0, cs.t, trace, traceWithLoss, ptTrace, ftTrace, rtTrace, robustnessTTrace)
   }.ensuring(_ => {
     val (_, finalCs) = Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState.decoderView(encoderStateBefore), traceWithLoss)
+    val (decoded, finalDs) = Decoder.decodeTraceWithLoss(DecoderState.decoderView(encoderStateBefore), traceWithLoss)
     decoded.size == trace.size &&
     decoded.init.forall(_.isEmpty) &&
     decoded.last == Some(trace.last) &&
@@ -214,14 +214,14 @@ object RobustnessProof {
         theoremRoundTripWithLosses(cs, trace.take(n), encodedTrace.take(n), traceWithLoss.take(n), ptTrace.take(n), ftTrace.take(n), rtTrace.take(n), robustnessTTrace.take(n))
         theoremRoundTripTraceWithLosses(midCs, trace.drop(n), encodedTrace.drop(n), traceWithLoss.drop(n), ptTrace.drop(n), ftTrace.drop(n), rtTrace.drop(n), robustnessTTrace.drop(n))
 
-        val decoded = Decoder.decodeTrace(DecoderState.decoderView(cs), traceWithLoss)._1
+        val decoded = Decoder.decodeTraceWithLoss(DecoderState.decoderView(cs), traceWithLoss)._1
         lemmaDecodeTraceSplit(DecoderState.decoderView(cs), traceWithLoss, n)
         lemmaDecodedAroundLoss(trace.take(n), traceWithLoss.take(n), decoded.take(n))
         lemmaDecodedExceptLostSplit(trace, traceWithLoss, decoded, n)
     }
   }.ensuring(_ => {
     val (_, finalCs) = Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState.decoderView(encoderStateBefore), traceWithLoss)
+    val (decoded, finalDs) = Decoder.decodeTraceWithLoss(DecoderState.decoderView(encoderStateBefore), traceWithLoss)
     decodedExceptLost(trace, traceWithLoss, decoded) &&
     finalDs == DecoderState.decoderView(finalCs)
   })
@@ -231,11 +231,11 @@ object RobustnessProof {
   def lemmaDecodeTraceSplit(ds: DecoderState, packets: List[Option[List[Boolean]]], n: BigInt): Unit = {
     require(0 <= n && n <= packets.size)
     decreases(n)
-    if n > 0 then lemmaDecodeTraceSplit(Decoder.step(ds, packets.head)._2, packets.tail, n - 1)
+    if n > 0 then lemmaDecodeTraceSplit(Decoder.stepWithLoss(ds, packets.head)._2, packets.tail, n - 1)
   }.ensuring(_ => {
-    val (prefix, mid) = Decoder.decodeTrace(ds, packets.take(n))
-    val (all, last) = Decoder.decodeTrace(ds, packets)
-    val (suffix, lastOfSuffix) = Decoder.decodeTrace(mid, packets.drop(n))
+    val (prefix, mid) = Decoder.decodeTraceWithLoss(ds, packets.take(n))
+    val (all, last) = Decoder.decodeTraceWithLoss(ds, packets)
+    val (suffix, lastOfSuffix) = Decoder.decodeTraceWithLoss(mid, packets.drop(n))
     all.take(n) == prefix && all.drop(n) == suffix && last == lastOfSuffix
   })
 
@@ -742,16 +742,16 @@ object RobustnessProof {
           assert(t0 > 0 || (ft && rt))
           lemmaDecodeOutputVectorStale(cs, sI, sM, k, it, pt, ft, rt, r)
         }
-        assert(Decoder.step(st, Some(ot)) == (Some(it), decoderView(cs2)))
+        assert(Decoder.stepWithLoss(st, Some(ot)) == (Some(it), decoderView(cs2)))
       case Cons(_, tl) =>
         lemmaParamsTraceValidLast(cs.t, ftTrace, rtTrace, robustnessTTrace)
         if t0 > 0 then lemmaLossInvariantStep(cs, sI, sM, k, it, pt, ft, rt, r)
-        assert(Decoder.step(st, None()) == (None[List[Boolean]](), DecoderState(cs2.t, cs2.f, sI, sM)))
+        assert(Decoder.stepWithLoss(st, None()) == (None[List[Boolean]](), DecoderState(cs2.t, cs2.f, sI, sM)))
         lemmaRoundTripAfterLosses(cs2, sI, sM, k + 1, t0, tl, traceWithLoss.tail, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
     }
   }.ensuring(_ => {
     val (_, finalCs) = Encoder.encodeTrace(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState(cs.t, cs.f, sI, sM), traceWithLoss)
+    val (decoded, finalDs) = Decoder.decodeTraceWithLoss(DecoderState(cs.t, cs.f, sI, sM), traceWithLoss)
     decoded.init.forall(_.isEmpty) && decoded.last == Some(trace.last) && finalDs == decoderView(finalCs)
   })
 }

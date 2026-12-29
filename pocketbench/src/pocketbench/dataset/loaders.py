@@ -7,18 +7,16 @@ pocketbench inspects the folder layout:
   recipe that produced the reference output), so they cannot drift. Paths are derived by on-disk
   convention from the vector stem, NOT from ``metadata.input.file`` (a generator label that can
   disagree with the real filename, e.g. venus-express).
-- ``conformance`` -> ``config.ConformanceSuite``. Binds the linked suite dir with its grading sidecars.
+- ``conformance`` -> ``config.ConformanceSuite``. Binds the linked suite dir.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from pathlib import Path
 
 from pocketbench.config import ConformanceSuite, Dataset
 from pocketbench.dataset.discovery import DiscoveredDataset
-from pocketbench.dataset.manifest import resolve
 
 
 def _stems(root: Path) -> list[str]:
@@ -81,20 +79,9 @@ def load_reference(discovered: DiscoveredDataset) -> list[Dataset]:
     ]
 
 
-def load_conformance(
-    discovered: DiscoveredDataset,
-    *,
-    repo_root: Path,
-    variables: Mapping[str, str | Path],
-) -> ConformanceSuite:
-    """Load a `conformance` dataset: the linked suite dir plus its resolved expected-output manifest."""
+def load_conformance(discovered: DiscoveredDataset) -> ConformanceSuite:
+    """Load a `conformance` dataset: the linked suite dir, inputs and expected outputs together."""
     data_dir = discovered.resolved_source
     if data_dir is None:
         raise RuntimeError(f"{discovered.manifest.name}: unresolved source ({discovered.error})")
-    manifest = discovered.manifest
-    if manifest.manifest is None:
-        raise ValueError(f"{manifest.name}: conformance dataset needs a 'manifest' (file_list.csv)")
-    manifest_path = resolve(
-        manifest.manifest, repo_root=repo_root, variables=variables, default=data_dir
-    )
-    return ConformanceSuite(name=manifest.name, data_dir=data_dir, manifest=manifest_path)
+    return ConformanceSuite(name=discovered.manifest.name, data_dir=data_dir)

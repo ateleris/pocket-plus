@@ -28,7 +28,7 @@ object RoundTripProof {
     require(encoderState.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
     val decoderState = DecoderState.decoderView(encoderState)
-    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, Some(ot))
+    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
     lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
     assert(Decoder.decodeOutputVector(decoderState, ot).isDefined)
@@ -42,7 +42,7 @@ object RoundTripProof {
     assert(nextDecoderState.t == nextCs.t && nextDecoderState.f == nextCs.f && nextDecoderState.itMinusOne == it && nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val decoded = Decoder.step(DecoderState.decoderView(encoderState), Some(ot)) 
+    val decoded = Decoder.step(DecoderState.decoderView(encoderState), ot) 
     decoded._1.isDefined && decoded._1.get == it
   })
 
@@ -54,7 +54,7 @@ object RoundTripProof {
     require(encoderState.t > robustnessT || (ft && rt))
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
     val decoderState = DecoderState.decoderView(encoderState)
-    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, Some(ot))
+    val (decodedItOpt, nextDecoderState) = Decoder.step(decoderState, ot)
 
     lemmaDecodeOutputVector(encoderState, it, pt, ft, rt, robustnessT)
 
@@ -64,7 +64,7 @@ object RoundTripProof {
     assert(nextDecoderState.mtMinusOne == nextCs.mtMinusOne)
   }.ensuring(_ => {
     val (ot, nextCs) = Encoder.step(encoderState, it, pt, ft, rt, robustnessT)
-    val (decodedItOpt, decoderStateAfter) = Decoder.step(DecoderState.decoderView(encoderState), Some(ot)) 
+    val (decodedItOpt, decoderStateAfter) = Decoder.step(DecoderState.decoderView(encoderState), ot) 
     decoderStateAfter == DecoderState.decoderView(nextCs)
   })
 
@@ -88,7 +88,7 @@ object RoundTripProof {
     }
   }.ensuring(_ => {
     val (packets, finalCs) = Encoder.encodeTrace(encoderState, inputTrace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState.decoderView(encoderState), packets.map(ot => Some(ot)))
+    val (decoded, finalDs) = Decoder.decodeTrace(DecoderState.decoderView(encoderState), packets)
     decoded == inputTrace.map(it => Some(it)) && finalDs == DecoderState.decoderView(finalCs)
   })
 
@@ -354,6 +354,8 @@ object RoundTripProof {
         Nil[Boolean](), afterCt, Nil[Boolean](), afterCt, Nil[Boolean](), afterCt,
         false, afterHt, true, 2, rle, afterQt, afterQt.tail, zero)
     })
+    ListUtils.lemmaSplitAtIndexSize(it)
+    ListUtils.lemmaSplitAtIndexSize(ut)
     if dt then ()
     else if afterHt.head == false then {
       if afterQt.head then () else ()
@@ -605,6 +607,8 @@ object RoundTripProof {
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
+    assert(params.ptSetMoreThanOnceInHistory(pt, vt + 1) == EncoderState.ptSetMoreThanOnce(params.pts, pt, vt + 1))
+    assert(Encoder.assemblePacket(f, it, pt, ft, rt, mt, dvect, ds, vt, params.pts) == ht ++ qt ++ ut)
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
     val selector: List[Boolean] = if (dt || ft) && ct == List(true) then or(xt.reverse, mt) else mt

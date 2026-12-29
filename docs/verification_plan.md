@@ -80,7 +80,7 @@ The following are outside the verified core and are validated by the test campai
 
 | Feature | Description |
 |---|---|
-| **Packet framing** | packet length and delimitation are carried by the transport layer (D2 F-04), in octets; the verified decoder receives one byte-aligned packet at a time, consumes exactly one output vector, returns the number of bits consumed and checks that the remaining bits are padding (green book 3.3.6 a to c). |
+| **Packet framing** | the transport layer supplies one packet at a time and its length in octets (D2 F-04). The verified packet decoder consumes one output vector, checks that the remaining 0 to 7 bits are zero before committing the new state, and reports the number of bits consumed, excluding padding (green book 3.3.6 a to c). |
 | **Loss and corruption detection** | sequence counting and error detection are provided by the layers below (D2 F-01); the verified decoder receives the number of lost packets as an input. |
 | **Recovery** | partial resynchronisation and backward decoding (green book 3.3.4, 3.3.5) and the per-bit validity mask (R-SYS-07, R-SYS-08, R-SYS-11); validated by test. |
 | **Parameter scheduling** | autonomous injection of p_t, f_t, r_t and R_t, and safe defaults after reset (R-SYS-10, R-OPS-01 to R-OPS-03); the verified encoder takes the flags as inputs at each step. |
@@ -162,8 +162,30 @@ object Decoder {
       st: DecoderState,
       ot: List[Boolean]
   ): (Option[List[Boolean]], DecoderState)
+
+  def decodePrefix(
+      st: DecoderState,
+      bits: List[Boolean]
+  ): Option[(List[Boolean], DecoderState, List[Boolean])]
+
+  def decodePacket(
+      st: DecoderState,
+      packet: List[Boolean]
+  ): Option[(List[Boolean], DecoderState, List[Boolean])]
 }
 ```
+
+`Decoder.step` receives exactly o_t. The two other functions are the ones a caller would use, since the size of o_t is not known before it is decoded:
+
+- `decodePrefix` reads one output vector from the start of `bits` and returns I_t, the next state and an arbitrary suffix. On success, `bits.size - suffix.size` is strictly positive. A file reader can use this count to locate the next vector.
+- `decodePacket` requires a whole number of bytes (`packet.size % 8 == 0`). It calls `decodePrefix` and accepts the result only if the suffix consists of 0 to 7 zero bits (green book 3.3.6 a to c). Invalid padding therefore rejects the packet before the state changes. The suffix size gives the padding length.
+
+Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the properties stated on `Decoder.step` hold for them:
+
+- Postcondition of `decodePrefix`: when it returns `(it, st', suffix)`, `bits` is `decodedPrefix ++ suffix`, where `decodedPrefix = bits.take(bits.size - suffix.size)` is the list that it decoded.
+- `theoremDecodePrefixEquivalent`: for every `ot`, `suffix`, `it` and `st'`, `decodePrefix(st, ot ++ suffix) == Some((it, st', suffix))` if and only if `Decoder.step(st, ot) == (Some(it), st')`.
+- `theoremDecodePacketEquivalent`: the same for `decodePacket`, with a suffix that is a padding.
+- `theoremDecodePacketTraceEquivalent`: `decodePacketTrace` on the padded packets returns what `decodeTrace` returns on the packets, when these all decode.
 
 ## Imperative Implementation
 
@@ -295,7 +317,11 @@ object DecoderMut {
 }
 ```
 
-Buffers carry their own size in bits: the size of `out` in `encodeStep` is the capacity the call may write, and the size of `packet` in `decodeStep` is the number of bits received. `decodeStep` returns the number of bits it consumed, so the caller can tell o_t from what follows it. On the packet path the transport delimits packets in octets (D2 F-04), the leftover is the 0 to 7 padding bits that the caller checks (green book 3.3.6 a to c), and in a file it is the next vector. The functional `Decoder.step` currently receives exactly o_t; aligning it with this signature is the open question in `docs/questions.md`.
+Buffers carry their own size in bits. In `encodeStep`, `out.size` is the output capacity. In `decodeStep`, `packet.size` is the number of bits received.
+
+The current `decodeStep` signature describes prefix decoding, like `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
+
+The packet path must refine `Decoder.decodePacket`. Given one byte-aligned packet from the transport layer, the decoder must check that the suffix consists of 0 to 7 zero bits **before** updating the state. A caller checking padding after a successful in-place `decodeStep` would be too late to guarantee that rejection leaves the state unchanged.
 
 ## Properties
 

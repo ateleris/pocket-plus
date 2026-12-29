@@ -12,6 +12,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from pocketbench import report
@@ -25,7 +26,6 @@ from pocketbench.api import (
     SelectionError,
     VectorNotFound,
 )
-from pocketbench.conformance import rule_summary
 from pocketbench.explain import summary_lines
 from pocketbench.orchestrate import ImplUnavailable
 
@@ -62,10 +62,10 @@ def _load(config: Path) -> PocketBench:
         return PocketBench(
             config,
             on_progress=lambda phase, done, total: console.print(f"[dim]  {phase}: {done}/{total}[/dim]"),
-            on_message=lambda m: console.print(f"[yellow]{m}[/yellow]"),
+            on_message=lambda m: console.print(f"[yellow]{escape(m)}[/yellow]"),
         )
     except ConfigError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
 
 
@@ -108,13 +108,14 @@ def build(config: ConfigOpt = DEFAULT_CONFIG, impl: ImplOpt = None):
     try:
         run = pb.build(impl)
     except SelectionError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
     for o in run.results:
         if o.ok:
             console.print(f"[green]ok[/green] {o.impl}")
         else:
-            console.print(f"[red]{o.impl}: build failed[/red]\n{o.stderr}")
+            console.print(f"[red]{o.impl}: build failed[/red]\n{escape(o.output)}",
+                          highlight=False, soft_wrap=True)
     if not run.ok:
         raise typer.Exit(code=1)
 
@@ -139,7 +140,7 @@ def validate(
     try:
         run = pb.validate(impl, dataset, build=build)
     except (SelectionError, ImplUnavailable) as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1 if isinstance(exc, ImplUnavailable) else 2) from None
 
     if not run.results:
@@ -196,10 +197,10 @@ def bench(
         run = pb.bench(impl, dataset, warmup=warmup, iterations=iterations, build=build,
                        time_budget=time_budget)
     except ImplUnavailable as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
     except PocketBenchError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
 
     if not run.metrics:
@@ -234,10 +235,10 @@ def profile(
     try:
         run = pb.profile(impl, dataset, runs=runs, build=build)
     except ProfileUnavailable as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
     except (SelectionError, ImplUnavailable) as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1 if isinstance(exc, ImplUnavailable) else 2) from None
 
     if not run.results:
@@ -298,10 +299,10 @@ def sweep(
     try:
         run = pb.sweep(impl, dataset, **values, jobs=jobs, build=build)
     except ImplUnavailable as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
     except PocketBenchError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
 
     if verbose:
@@ -321,6 +322,10 @@ def conformance(
     build: Annotated[bool, typer.Option(help="Build conformance harnesses first.")] = True,
     limit: Annotated[int, typer.Option(help="Only the first N vectors per phase (0 = all).")] = 0,
     jobs: Annotated[int, typer.Option(help="Vectors run at a time (0 = one per CPU).")] = 0,
+    summary: Annotated[
+        Path | None,
+        typer.Option(help="Append the counts as markdown to this file, e.g. $GITHUB_STEP_SUMMARY."),
+    ] = None,
 ):
     """Run the UAB/CNES conformance suite for the selected implementations."""
     pb = _load(config)
@@ -330,28 +335,23 @@ def conformance(
             results_dir=pb.config.settings.results_dir,
         )
     except ConformanceUnavailable as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
     except (SelectionError, ImplUnavailable) as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1 if isinstance(exc, ImplUnavailable) else 2) from None
 
     if not run.results:
         console.print("[red]No implementations selected.[/red]")
         raise typer.Exit(code=1)
 
-    table = Table(title=f"Conformance ({mode})", header_style="bold")
-    for col in ("Implementation", "Total", "Passed", "Failed"):
-        table.add_column(col, justify="left" if col == "Implementation" else "right")
-    for r in run.results:
-        table.add_row(r.impl, f"{r.total:,}", f"{r.passed:,}", f"{r.failed:,}")
-    console.print(table)
-    for r in run.results:
-        if r.rules:
-            console.print(f"{r.impl}: encoder failures by input rule: {rule_summary(r)}",
-                          highlight=False)
+    for table in report.conformance_tables(run.results, mode):
+        console.print(table)
     for r in run.results:
         console.print(f"[dim]{r.impl}: full log -> {r.results_file}[/dim]")
+    if summary is not None:
+        with summary.open("a") as fh:
+            fh.write(report.conformance_markdown(run.results, mode))
 
 
 @app.command()
@@ -369,10 +369,10 @@ def explain(
     try:
         run = pb.explain(vectors, impl, build=build)
     except (ConformanceUnavailable, VectorNotFound) as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=2) from None
     except (SelectionError, ImplUnavailable) as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1 if isinstance(exc, ImplUnavailable) else 2) from None
 
     if not run.results:

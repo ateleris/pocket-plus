@@ -38,8 +38,7 @@ class AdapterRunResult:
     ok: bool
     args: list[str]
     returncode: int
-    stdout: str
-    stderr: str
+    output: str  # stdout and stderr together: sbt writes its errors to stdout
 
 
 def _launch(d: DiscoveredAdapter, *parts) -> list[str]:
@@ -76,17 +75,18 @@ def build(
     if not source_present(d):
         target = d.error or (str(d.resolved_source) if d.resolved_source else "<unset>")
         return AdapterRunResult(
-            False, [], -1, "", f"{d.manifest.name}: implementation not found at {target}"
+            False, [], -1, f"{d.manifest.name}: implementation not found at {target}"
         )
     if not d.manifest.build:
-        return AdapterRunResult(True, [], 0, "", "")
+        return AdapterRunResult(True, [], 0, "")
     bits = "" if max_packet_bits is None else max_packet_bits
     command = d.manifest.build.format(source=d.resolved_source, max_packet_bits=bits)
     argv = shlex.split(command)
     proc = subprocess.run(
-        argv, cwd=d.manifest.dir, capture_output=True, text=True, timeout=timeout
+        argv, cwd=d.manifest.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        timeout=timeout,
     )
-    return AdapterRunResult(proc.returncode == 0, argv, proc.returncode, proc.stdout, proc.stderr)
+    return AdapterRunResult(proc.returncode == 0, argv, proc.returncode, proc.stdout)
 
 
 def capabilities(d: DiscoveredAdapter, *, timeout: int = 30) -> Capabilities:

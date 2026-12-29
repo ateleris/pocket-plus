@@ -161,6 +161,17 @@ counts, failures and grouped skip reasons there too, so both show on the workflo
 Run `validate` before trusting `bench` numbers: the benchmark measures speed only and would happily
 report a fast but incorrect codec.
 
+### Synthetic encoder tests
+
+The PR workflow runs the Scala encoder on small synthetic inputs without the licensed suite.
+To add a case, use `raw_config` from `tests/encoder_vectors.py` to supply the field width, a sequence
+of `(flag, field)` pairs and an optional initial mask. It writes the bytes verbatim so a test can
+set invalid padding bits. Run just the padding cases from `pocketbench/` with
+
+```bash
+uv run python -m pytest tests/test_encoder_rules_match_the_spec.py -k padding
+```
+
 ## Profiling memory
 
 `pocket-bench profile` measures peak memory and compression ratio, complementing `bench`:
@@ -191,16 +202,51 @@ Notes:
 uv run pocket-bench conformance --impl reference-c --mode encoder
 uv run pocket-bench conformance --impl reference-c --mode both --no-build
 uv run pocket-bench conformance --impl reference-c --limit 200   # quick smoke test
+uv run pocket-bench conformance --impl pocketplus-scala --mode both --limit 100
 ```
 
 These vectors are **not** pocketbench datasets: they are self-describing `.raw+config` files
 (embedded `large_f`, mask, and per-packet flags). pocketbench re-frames each vector into the record container, runs it through the same
-`compress` / `decompress` verb every command uses, and compares the output (size + SHA-256) to
-`crossvalidation/file_list.csv`. It **reports rather than grades**: you get total / passed / failed per
-impl and each failing vector with its reason in `results/conformance-<impl>.txt`, with no pass/fail
-verdict. A
-failing vector never affects the exit code; only a run that could not execute does. Conformance is
-local-only: the licensed yellow-book vectors are never uploaded, so it never runs in CI.
+`compress` / `decompress` verb every command uses, and compares the output byte for byte with the
+suite's own expected output (`encoder_output/`, `decoder_output/`). A failing vector does not
+change the exit code. The local `results/conformance-<impl>.txt` log names each failing vector
+and gives its reason.
+
+The console and `--summary <file>` show totals, passes, failures and pass rates per implementation
+and phase. In `both` mode the overall rate is the fraction of all selected vectors that passed.
+Expand either phase in the GitHub job summary to see the same two views. The first table
+counts each failure once by its primary category and appears only when there are failures.
+The second groups all vectors by input characteristics, including those that passed.
+Both phases distinguish missing references, malformed output, a `timeout` (after 60 seconds per
+vector), a `crash` (the adapter was killed by a signal) and a `nonzero exit`. An `execution failure`
+is an adapter that exited normally without its output or its summary.
+
+- **Encoder** groups all vectors by the first input rule they break, including a group for
+  inputs with no detected violation. The reference output ends just before the first invalid
+  packet. Matching that prefix is a pass. On a mismatch, emitting too many packets counts as
+  `encoded past invalid packet`, too few as `stopped too early`, and the right number with
+  different bytes as `output mismatch`. With no detected violation, a reported stop counts
+  as `stopped too early` and a completed run with different bytes as `output mismatch`.
+- **Decoder** groups all vectors by the reference field width (`F = 0` or `F > 0`) and whether
+  the input contains a lost packet. For comparable outputs we check the field width,
+  stream structure and frame count before the first differing status, payload or padding.
+  A reported stop before the end of the reference output counts as `stopped too early`.
+  `F undetermined` means the reference provided a nonzero width and the adapter returned zero.
+
+Pass rates use all vectors in the row. Failure shares use all failures in that phase.
+An em dash means the denominator was zero.
+
+### Running conformance on GitHub
+
+Select **Actions → conformance → Run workflow** and choose the branch, implementation, mode and
+limit. The workflow runs only on manual dispatch. A positive limit selects the first N vectors
+in filename order **per phase**, up to the available count. For example, `both` with `100`
+selects up to 200 vectors per implementation. The default `0` selects the full suite.
+The CLI defaults to `encoder` and the workflow defaults to `both`.
+
+The self-hosted runner decrypts the licensed suite into the job's temporary folder and removes
+it and the detailed logs afterwards. Only aggregate results appear in the console and Markdown
+summary. The workflow limits Scala to two concurrent JVMs.
 
 Requirements:
 - `[settings] conformance_data_dir` in the config must point at the extracted suite.
@@ -273,8 +319,9 @@ Note that the conformance cell runs the **full** suite (24,900 vectors) as writt
 `config/config.toml` holds only `[settings]`: the `ccsds124_root` checkout location, `results_dir`,
 and the local-only `conformance_data_dir`. It is gitignored, since those paths are machine-specific;
 `config/config.example.toml` is the committed template. `config/ci.toml` is the committed variant the
-GitHub workflow uses, and differs only in that it omits `conformance_data_dir` (the licensed
-UAB/CNES yellow book must never reach a hosted runner).
+`pocketbench` workflow uses, and differs only in that it omits `conformance_data_dir`. The
+`conformance` workflow writes its own `config/conformance-ci.toml` at run time, because the
+decrypted suite's path is only known then.
 
 Neither implementations nor datasets are configured here. Each implementation is a wrapper folder
 `adapters/<name>/` with its own `adapter.toml`, and each test set is a folder `datasets/<name>/`

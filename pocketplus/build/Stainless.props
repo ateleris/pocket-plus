@@ -7,6 +7,7 @@
     <!-- GenC runs through the genc task of the sbt project, which gets Stainless from Maven Central -->
     <ScalaDir>$(RepoRoot)scala\</ScalaDir>
     <ScalaSource>$(RepoRoot)scala\src\main\scala\pocket\PocketImperative.scala</ScalaSource>
+    <RunLengthEncDecMutSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\RunLengthEncDecMut.scala</RunLengthEncDecMutSource>
     <!-- The data structures PocketImperative.scala is built on: GenC compiles them with it. Keep this
          list in sync with gencSources in scala/build.sbt and scala_srcs in native/build.sh. -->
     <BitArraySource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\arrays\BitArray.scala</BitArraySource>

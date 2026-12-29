@@ -3,7 +3,7 @@ package test
 
 import stainless.collection.{List as SList, Nil as SNil}
 import java.nio.file.{Files, Paths}
-import pocket.specification.{Encoder, EncoderState}
+import pocket.specification.{Encoder, EncoderState, EntryPoints}
 
 /** Encode test harness: pass an input vector and the expected packet, get a pass/fail report. */
 object SpecTest {
@@ -54,6 +54,19 @@ object SpecTest {
       println(s"  expected (${c.expected.length} bits): ${bits(c.expected)}")
       println(s"  got      (${got.length} bits): ${bits(got)}")
     }
+    ok
+  }
+
+  /** EntryPoints.readInputVectorLength gives F = 44 from the packet once COUNT(F) is complete, and nothing before. */
+  def runInputVectorLength(): Boolean = {
+    val beforeCount = bitsOf("10" + "0000" + "0" + "110" + "1") // RLE(X_t) = '10', V_t, d_t, q_t with RLE = '10', r_t
+    val count44 = bitsOf("111" + "101010") // bluebook 5.2.2: '111', then 44 - 2 = 42 on 2 * floor(log2(42) + 1) - 6 bits
+    val packet = beforeCount ++ count44 ++ Array.fill(44)(false)
+    val ok = (0 to packet.length).forall { n =>
+      val got = EntryPoints.readInputVectorLength(toSList(packet.take(n))).map(_._1.toInt)
+      got.getOrElse(0) == (if (n < beforeCount.length + count44.length) 0 else 44)
+    }
+    println(s"${if (ok) "PASS" else "FAIL"}  F of a truncated packet")
     ok
   }
 
@@ -119,7 +132,7 @@ object SpecTest {
     )
     val seqCases = loadDifferentialCases("src/test/res/test-vectors/differential/cases.json")
 
-    val ok = cases.map(run) ++ seqCases.map(runSeq)
+    val ok = cases.map(run) ++ seqCases.map(runSeq) :+ runInputVectorLength()
     if (!ok.forall(identity)) sys.exit(1)
   }
 }

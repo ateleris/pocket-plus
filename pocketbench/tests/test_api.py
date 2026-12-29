@@ -195,12 +195,18 @@ def test_conformance_passes_jobs_through(tmp_path):
     data = tmp_path / "suite"
     (data / "encoder_input").mkdir(parents=True)
     (data / "encoder_input" / "encoder_sequence_0000.raw+config").write_bytes(b"\x00")
-    (data / "file_list.csv").write_text("path,size,sha256\n")
     cfg = _cfg(tmp_path)
-    cfg.conformance_suite = ConformanceSuite(name="s", data_dir=data, manifest=data / "file_list.csv")
+    cfg.conformance_suite = ConformanceSuite(name="s", data_dir=data)
     run = PocketBench(cfg).conformance(["mock"], mode="encoder", build=False, jobs=2)
     (r,) = run.results
     assert (r.total, r.failed) == (1, 1)
+
+
+def test_conformance_rejects_a_negative_limit_before_building(tmp_path):
+    from pocketbench.api import ConformanceUnavailable
+
+    with pytest.raises(ConformanceUnavailable, match="limit must be non-negative"):
+        PocketBench(_cfg(tmp_path)).conformance(limit=-1)
 
 
 def test_bench_time_budget_sizes_iterations_and_is_recorded(tmp_path):

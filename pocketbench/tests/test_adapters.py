@@ -48,7 +48,7 @@ class Spec:
 
 ADAPTERS = [
     Spec("reference-c", "-O3", "CCSDS124_MAX_PACKET_LENGTH=", sub_byte_f=True,
-         uab_encoder_matches=True, uab_decoder_matches=True, encodes_invalid_flags=True),
+         uab_encoder_matches=True, uab_decoder_matches=True),
     Spec("reference-cpp", "-O3", "720-bit", sub_byte_f=False,
          uab_encoder_matches=False, uab_decoder_matches=False, unsupported_packet_bits=512,
          # count_encode emits the run-length suffix in one append_value capped at 24 bits, so a
@@ -61,7 +61,7 @@ ADAPTERS = [
     Spec("pocketplus", "-O3", "bool-per-bit", sub_byte_f=True,
          uab_encoder_matches=True, uab_decoder_matches=False),
     Spec("pocketplus-scala", "JVM", "functional specification", sub_byte_f=True,
-         uab_encoder_matches=True, uab_decoder_matches=False,
+         uab_encoder_matches=True, uab_decoder_matches=True,
          production_skip="the specification is quadratic in F on the JVM", adapter_guards=True),
 ]
 

@@ -13,7 +13,38 @@ object EncDecUtils {
   /** Whether a D_t vector represents "no change" (all bits zero). Named (rather than an inline
     * lambda) so every `takeWhile(isAllZero)` call site refers to the exact same function value for easier 
     * verification. */
-  def isAllZero(dv: List[Boolean]): Boolean = dv.forall(b => b == false)
+  // Workaround: to be replaced by dv.forall(!_) once we use a Stainless release with
+  // https://github.com/epfl-lara/stainless/pull/2133. Until then, forall computes the size of the rest of the list at
+  // each element when it runs, which is quadratic.
+  def isAllZero(dv: List[Boolean]): Boolean = {
+    decreases(dv)
+    dv match {
+      case Nil() => true
+      case Cons(b, tl) => !b && isAllZero(tl)
+    }
+  }.ensuring(_ == dv.forall(!_))
+
+  /** Whether a list of bits is a whole number of bytes. */
+  def isByteAligned(l: List[Boolean]): Boolean = l.size % 8 == 0
+
+  /** The number of bits, from 0 to 7, that bring a list of the given size to a whole number of bytes. */
+  def paddingSize(size: BigInt): BigInt = {
+    require(size >= 0)
+    (8 - size % 8) % 8
+  }.ensuring(res => 0 <= res && res < 8 && (size + res) % 8 == 0)
+
+  /** The output vector as the transport layer carries it: followed by zeros up to the next byte boundary. */
+  def padToByte(ot: List[Boolean]): List[Boolean] = {
+    ghostExpr(lemmaFillFalseIsAllZero(paddingSize(ot.size)))
+    ot ++ List.fill(paddingSize(ot.size))(false)
+  }.ensuring(res => isByteAligned(res) && res.size == ot.size + paddingSize(ot.size))
+
+  @ghost @inlineOnce @opaque
+  def lemmaFillFalseIsAllZero(n: BigInt): Unit = {
+    require(n >= 0)
+    decreases(n)
+    if n > 0 then lemmaFillFalseIsAllZero(n - 1)
+  }.ensuring(_ => isAllZero(List.fill(n)(false)))
 
   /** Named for the same reason as isAllZero: counts the set new-mask flags in ptSetMoreThanOnceInHistory. */
   def isTrue(b: Boolean): Boolean = b

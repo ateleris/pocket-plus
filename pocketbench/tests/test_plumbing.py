@@ -34,7 +34,7 @@ def _adapter(name: str) -> DiscoveredAdapter:
         if not source_present(d):
             pytest.skip(f"{name}: source not present at {d.error or d.resolved_source}")
         result = adapter.build(d)
-        assert result.ok, f"{name} build failed:\n{result.stderr}"
+        assert result.ok, f"{name} build failed:\n{result.output}"
         _BUILT[name] = d
     return _BUILT[name]
 

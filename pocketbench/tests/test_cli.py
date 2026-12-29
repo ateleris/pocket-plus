@@ -9,8 +9,10 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketbench import cli
-from pocketbench.api import BenchRun, PocketBenchError, SweepRun, ValidationRun
+from pocketbench.adapter.discovery import discover_adapters
+from pocketbench.api import BenchRun, PocketBench, PocketBenchError, SweepRun, ValidationRun
 from pocketbench.benchmark import BenchMetrics
+from pocketbench.config import Config, Settings
 from pocketbench.sweep import SweepResult
 from pocketbench.validate import ValidationResult
 
@@ -167,3 +169,89 @@ def test_validate_appends_a_markdown_summary(monkeypatch, tmp_path):
     text = summary.read_text()
     assert text.startswith("earlier step\n### Validation: 1 of 2 checks passed")
     assert "**FAIL** round-trip: 1 of 2 packets not decoded" in text
+
+
+class _CannedConformance:
+    class config:
+        class settings:
+            results_dir = Path("results")
+
+    def conformance(self, impls, **kwargs):
+        from pocketbench import encoder_rules
+        from pocketbench.api import ConformanceRun
+        from pocketbench.conformance import ConformanceResult, Counts, PhaseResult
+
+        failing = ConformanceResult(
+            impl="impl-a", mode="both", total=1200, passed=1197, failed=3,
+            failures=["encoder_sequence_00001.124", "encoder_sequence_00002.124",
+                      "decoder_sequence_00003.raw+large_f"],
+            rules={"encoder_sequence_00001.124": "R > 7",
+                   "encoder_sequence_00002.124": encoder_rules.NO_RULE},
+            reasons={"encoder_sequence_00001.124": "mismatch; private encoder detail",
+                     "decoder_sequence_00003.raw+large_f": "exit 1: private adapter message"},
+            encoder_categories={"encoder_sequence_00001.124": "encoded past invalid packet",
+                                "encoder_sequence_00002.124": "output mismatch"},
+            decoder_categories={"decoder_sequence_00003.raw+large_f": "nonzero exit"},
+            phases={
+                "encoder": PhaseResult(200, 198, {"R > 7": Counts(4, 3),
+                                                  encoder_rules.NO_RULE: Counts(196, 195)}),
+                "decoder": PhaseResult(1000, 999, {"F > 0, packet loss": Counts(1000, 999)}),
+            },
+        )
+        clean = ConformanceResult(
+            impl="impl-b", mode="both", total=1200, passed=1200,
+            phases={
+                "encoder": PhaseResult(200, 200, {"no input rule": Counts(200, 200)}),
+                "decoder": PhaseResult(1000, 1000, {"F > 0, packet loss": Counts(1000, 1000)}),
+            },
+        )
+        return ConformanceRun(results=[failing, clean], mode="both")
+
+
+def test_conformance_appends_counts_but_no_vector_names_to_the_summary(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "_load", lambda config: _CannedConformance())
+    summary = tmp_path / "summary.md"
+    summary.write_text("earlier step\n")
+    result = CliRunner().invoke(
+        cli.app, ["conformance", "--mode", "both", "--summary", str(summary)],
+        env={"COLUMNS": "120"})
+    assert result.exit_code == 0, result.output
+    text = summary.read_text()
+    assert text.startswith("earlier step\n### Conformance (both)\n")
+    assert "| impl-a | Encoder | 200 | 198 | 2 | 99.00% |" in text
+    assert "| impl-a | Decoder | 1,000 | 999 | 1 | 99.90% |" in text
+    assert "| impl-a | Overall | 1,200 | 1,197 | 3 | 99.75% |" in text
+    assert "| impl-b | Overall | 1,200 | 1,200 | 0 | 100.00% |" in text
+    assert text.count("<details>") == text.count("</details>") == 4
+    assert text.count("| Primary encoder failure | Failed | % of failures |") == 1
+    assert text.count("| Primary decoder failure | Failed | % of failures |") == 1
+    assert "| encoded past invalid packet | 1 | 50.00% |" in text
+    assert "| output mismatch | 1 | 50.00% |" in text
+    assert "| R > 7 | 4 | 3 | 1 | 75.00% | 50.00% |" in text
+    assert "| nonzero exit | 1 | 100.00% |" in text
+    assert "| F > 0, packet loss | 1,000 | 999 | 1 | 99.90% | 100.00% |" in text
+    assert "| no input rule | 200 | 200 | 0 | 100.00% | — |" in text
+    for output in (text, _plain(result.output)):
+        assert "Primary encoder failure" in output and "Primary decoder failure" in output
+        assert "encoded past invalid packet" in output and "output mismatch" in output
+        assert "nonzero exit" in output and "99.75%" in output
+        assert "private" not in output and "sequence_0000" not in output
+
+
+@pytest.mark.parametrize("command", ["build", "validate"])
+def test_a_failed_build_shows_what_it_printed_on_stdout(command, tmp_path, monkeypatch):
+    adapter_dir = tmp_path / "adapters" / "failing"
+    adapter_dir.mkdir(parents=True)
+    printed = "[error] HTTP response code: 429 [/x]"  # sbt prints errors on stdout; not Rich markup
+    (adapter_dir / "adapter.toml").write_text(
+        f"build = \"sh -c 'echo \\\"{printed}\\\"; exit 1'\"\nentrypoint = \"adapter\"\n"
+    )
+    config = Config(
+        settings=Settings(ccsds124_root=tmp_path, results_dir=tmp_path / "results"), datasets={},
+        adapters=discover_adapters(tmp_path / "adapters", repo_root=tmp_path, variables={}),
+        conformance_suite=None,
+    )
+    monkeypatch.setattr(cli, "PocketBench", lambda _, **callbacks: PocketBench(config, **callbacks))
+    result = CliRunner().invoke(cli.app, [command, "--impl", "failing"])
+    assert result.exit_code == 1
+    assert printed in _plain(result.output)

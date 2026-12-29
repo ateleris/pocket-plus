@@ -46,13 +46,11 @@ def test_load_conformance(tmp_path):
     d = _write(
         tmp_path / "uab-crossval",
         'kind = "conformance"\n'
-        'source = "${conformance_data_dir}"\n'
-        'manifest = "${ccsds124_root}/crossvalidation/file_list.csv"\n',
+        'source = "${conformance_data_dir}"\n',
     )
     m = load_dataset_manifest(d)
     assert m.kind == "conformance"
     assert m.source == "${conformance_data_dir}"
-    assert m.manifest == "${ccsds124_root}/crossvalidation/file_list.csv"
 
 
 def test_load_missing_kind_raises(tmp_path):
@@ -69,7 +67,7 @@ def test_name_defaults_to_folder(tmp_path):
 
 
 def test_resolve_none_source_is_dataset_dir(tmp_path):
-    m = DatasetManifest("my-set", "reference", None, None, None, tmp_path)
+    m = DatasetManifest("my-set", "reference", None, None, tmp_path)
     assert resolve(m.source, repo_root=tmp_path, variables={}, default=m.dir) == tmp_path
 
 

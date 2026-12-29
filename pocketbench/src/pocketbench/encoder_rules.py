@@ -1,10 +1,9 @@
-"""The yellow-book encoder input rules, checked only to explain a failing conformance vector.
+"""The yellow-book encoder input rules used to group conformance vectors.
 
 The suite's encoder vectors deliberately break these rules, and each expected output holds the
 packets before the first one that does (README_crossvalidation, "Input vectors"). Nothing is filtered
-on them: every vector still reaches the codec unchanged, and a failure is only annotated with the
-rule its input breaks, so the reader can tell a codec that skips a check from one that encodes
-wrongly.
+on them: every vector still reaches the codec unchanged. Grouping passes and failures by the
+first broken rule shows how often the codec handles each kind of invalid input correctly.
 
 Checked in the order the ccsds124 C crossvalidation encoder checks them, per packet: R, then the
 init phase (CCSDS 124.0-B-1 3.3.2) from the flag byte, then, once the field is complete, its padding.

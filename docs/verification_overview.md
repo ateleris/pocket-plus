@@ -12,7 +12,7 @@ decoding gives back every input vector and that the decoder stays in sync with t
 
 ## Pointers to the code
 
-The package has these files:
+The `pocket.specification` package defines the reference version (V0).
 
 - [`RunLengthEncDec.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala):
   the basic encoding functions of the blue book (section 5.2) and their round-trip lemmas.
@@ -37,12 +37,16 @@ The package has these files:
 
 **Entry points**
 
-- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L105)
-  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L151)
+- Encoder: [`Encoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L113)
+  - [`Encoder.outputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L159)
     builds oₜ = hₜ ‖ qₜ ‖ uₜ and follows the blue book (sections 4 and 5.3) closely.
 - Decoder: [`Decoder.step`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L20)
-  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
-    mirrors `outputVector`: it reads oₜ field by field and returns `None` on a malformed packet.
+  - [`Decoder.decodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L136)
+    reads exactly one oₜ and rejects trailing bits.
+  - [`Decoder.decodePrefix`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L63)
+    reads one oₜ and returns the remaining bits.
+  - [`Decoder.decodePacket`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L87)
+    accepts a byte-aligned packet only if the remaining bits are 0 to 7 zeros.
 
 **Main theorems** (in `object RoundTripProof`)
 
@@ -52,14 +56,14 @@ The package has these files:
   after one step, the decoder state equals `decoderView` of the next encoder state.
 
 Both are proved through
-[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L565),
+[`lemmaDecodeOutputVector`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L567),
 which relies on these lemmas:
 
-- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L518):
+- [`lemmaMaskFromHt`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L520):
   Mₜ can be recovered from hₜ.
-- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L552):
+- [`lemmaInputChangesInsideMask`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L554):
   the bits outside the mask are unchanged since Iₜ₋₁.
-- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L404):
+- [`lemmaDecodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L406):
   each field of the packet is decoded in turn.
 
 **Invertibility of the sub-functions**
@@ -72,6 +76,75 @@ which relies on these lemmas:
 | `bitExtractionFunction` (BE) | `bitInsertionFunction` (BI) | [`lemmaBitInsertionExtraction`](../pocketplus/scala/src/main/scala/pocket/specification/RunLengthEncDec.scala#L546) |
 | `xor(m, leftShift(m))` | `maskFromDiff` | [`lemmaMaskFromDiff`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L272) |
 
+## Compact state in the first refinement (V1)
+
+The specification (V0) and [`pocket.refinement1`](../pocketplus/scala/src/main/scala/pocket/refinement1)
+(V1, named `R1` in the code) use the same packet format. The two `compact` functions below
+map V0 states to V1 states. All histories are ordered newest first.
+
+### Encoder state
+
+For a V0 `EncoderState` named `s`, [`R1EncoderState.compact(s)`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1EncoderState.scala#L26)
+computes the following fields.
+
+| V0 value | V1 field | Why this is sufficient |
+|---|---|---|
+| `min(s.t, 16)` | `t` | The test t > Rₜ gives the same answer because Rₜ ≤ 7. History lengths stop growing at 15. |
+| `s.f` | `f` | The vector width is unchanged. |
+| `s.itMinusOne`, `s.btMinusOne`, `s.mtMinusOne` | Same three fields | The mask and build updates use the previous input, build and mask. |
+| `s.m0` | No separate field | At t = 0, `s.mtMinusOne == s.m0`. Later steps never read the initial mask. |
+| `s.dts.take(7)` | `dts` | Xₜ is the OR of the current change vector and up to Rₜ previous change vectors. |
+| `s.dts.map(isAllZero)` | `zeros` | Computing Vₜ only requires knowing which previous change vectors are zero. |
+| `s.pts` | `pts` | The window for cₜ includes the current flag and up to 15 previous flags. |
+
+Both `dts` and `zeros` come from the **full V0 history**. Once the history is full, V1 keeps
+seven complete change vectors and 15 zero flags. For example, when Rₜ = 7,
+[`R1Encoder.compVt`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1Encoder.scala#L13)
+skips the seven newest flags and counts the leading `true` flags in the remaining eight.
+It adds that count to Rₜ to obtain Vₜ.
+
+### Decoder state
+
+[`R1DecoderState.compact`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderState.scala#L14)
+copies `f`, `itMinusOne` and `mtMinusOne` from `DecoderState` and drops `t`.
+Both decoders call [`Decoder.decodeFields`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L141),
+which accepts the result of [`Decoder.decodeFieldsPrefix`](../pocketplus/scala/src/main/scala/pocket/specification/Decoder.scala#L156)
+only for an empty suffix. Neither function reads the clock. These three fields also form the
+[`decoderView`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderState.scala#L17)
+of an R1 encoder state.
+
+### What the proofs establish
+
+[`R1EncoderProof.lemmaR1StepEquivalent`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1EncoderProof.scala#L18)
+and [`R1DecoderProof.lemmaR1StepEquivalent`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderProof.scala#L12)
+prove the same property for each codec step. If V0 returns `(result, next)` from `s`,
+then V1 returns `(result, compact(next))` from `compact(s)` on the same input.
+This includes malformed packets, for which both decoders return `None` and keep their state.
+
+The encoder proof uses [`ListLemmas`](../pocketplus/scala/src/main/scala/pocket/ListLemmas.scala)
+to show that keeping a shorter prefix preserves the changes read by the encoder and
+that mapping `isAllZero` over the history preserves the length of the zero run.
+
+Two inductions extend the step property to whole traces. In each case, the final V1 state
+is the projection of the final V0 state.
+
+- [`R1EncoderProof.lemmaR1EncodeTraceEquivalent`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1EncoderProof.scala#L52)
+  proves that both encoders emit the same packets for any valid input and parameter trace.
+  [`lemmaClockSaturationPreservesTraceValidity`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1EncoderProof.scala#L38)
+  shows that saturating the clock preserves [`Encoder.paramsTraceValid`](../pocketplus/scala/src/main/scala/pocket/specification/Encoder.scala#L67).
+- [`R1DecoderProof.lemmaR1DecodeTraceEquivalent`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1DecoderProof.scala#L21)
+  proves that both decoders return the same results for any packet sequence, including
+  `None` at the same positions. The packets need not come from the encoder.
+
+[`R1RoundTripProof`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1RoundTripProof.scala)
+uses the step lemmas and the V0 theorems to prove input recovery and synchronization
+for one packet. For a lossless trace, it combines the two trace lemmas with the
+[V0 trace theorem](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L72)
+to prove that R1 recovers every input and ends in sync.
+
+The round-trip theorems start from a projected encoder state and its decoder view. The full V0
+state serves as a witness in the proof. Neither R1 step needs it at runtime.
+
 ## Running the verification and the tests
 
 From `pocketplus/scala/`:
@@ -80,6 +153,6 @@ From `pocketplus/scala/`:
 - `sbt "runMain pocket.test.RoundTripTest"` round-trips randomized packet sequences through
   `Encoder.step` and `Decoder.step`, and checks that malformed packets are rejected.
 - `sbt "runMain pocket.test.SpecTest"` checks the encoder against hand-written cases and the
-  differential test vectors.
+  differential test vectors, and `EntryPoints.readInputVectorLength` on a truncated packet.
 
 See [`pocketplus/scala/README.md`](../pocketplus/scala/README.md) for the setup and the other tests.

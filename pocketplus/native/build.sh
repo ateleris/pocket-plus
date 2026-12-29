@@ -15,9 +15,10 @@ command -v sbt >/dev/null || { echo "sbt not found on PATH; GenC runs through th
 
 scala_dir="$repo/scala/src/main/scala/pocket"
 # What GenC compiles (gencSources in scala/build.sbt), to know when pocketplus.c is stale. Keep this
-# list in sync with build.sbt and build/Stainless.props.
+# list in sync with build.sbt, build/Stainless.props and build/Stainless.targets.
 scala_srcs=(
   "$scala_dir/PocketImperative.scala"
+  "$scala_dir/imperative/RunLengthEncDecMut.scala"
   "$scala_dir/datastructure/arrays/BitArray.scala"
   "$scala_dir/datastructure/Utils.scala"
   "$scala_dir/specification/RunLengthEncDec.scala"

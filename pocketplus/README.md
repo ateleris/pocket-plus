@@ -10,14 +10,13 @@ native/                  C project: GenC output + hand-written shared-library sh
 tools/solvers/bin/       z3 and cvc5 for verification — downloaded by install_solvers.sh, git-ignored
 python/                  Python project: ctypes interop + pytest round-trip suite
 build/                   MSBuild glue (GenC + Verify) — no shell scripts
-data/                    private test vectors (git-ignored; see data/README.md)
 ```
 
 ## Prerequisites
 
 - **Dev container** (alternative to everything below): open the repo in VS Code and *Reopen in
   Container* — `../.devcontainer/` provides JDK 25, the Scala toolchain (Coursier: `scala`, `scalac`,
-  `sbt`), clang, Python, and Claude Code, and creates the Python venv on first start.
+  `sbt`), clang, Rust, Python, uv, and Claude Code, and creates the Python venvs on first start.
 - **sbt** and a **JDK** (17 or later) on `PATH`. Stainless needs no installation: the sbt project in
   `scala/` gets it from Maven Central (the Stainless library and the Stainless compiler plugin, with
   the native Z3 interface; version in `scala/build.sbt`), for both verification and GenC.
@@ -59,7 +58,7 @@ because it is slow; results are cached under `scala/.stainless-cache`, so re-run
 changed VCs. The solvers and their limits are set in `scala/stainless.conf`: z3 and cvc5 are bounded
 by resource limits, which do not depend on the machine or its load, and a per-VC timeout remains for
 Princess, which has none. Set `POCKETPLUS_VERIFY_PARALLEL` to change how many VCs are checked at once
-(default 4; CI uses 1, see `verify.py`).
+(default 4; CI sets it in `.github/workflows/ci.yml`, see `verify.py`).
 
 `scala/stainless.conf` also sets `sat-precond = all`: for every function, Stainless checks that some
 values satisfy its preconditions, so that a contract that nothing can satisfy does not pass as
@@ -120,7 +119,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   [CodeQL Coding Standards](https://github.com/github/codeql-coding-standards) on
   `native/generated/pocketplus.c` whenever the generated C changes. It lists the violations per
   guideline in the job summary and in code scanning, and fails only on a violation of a mandatory
-  guideline: the GenC output does violate required and advisory ones (it has `goto`, for one).
+  guideline: the GenC output does violate required and advisory ones (it has functions with several
+  `return`, for one).
 - **32-bit builds.** The flight target is 32-bit; `build.sh` honours `CC`, so
   `CC="cc -m32" ./native/build.sh` produces an i386 library (the dev container ships
   `gcc-multilib`/`libc6-dev-i386` on x86 hosts for this; CI does the same). It is a *compile* gate

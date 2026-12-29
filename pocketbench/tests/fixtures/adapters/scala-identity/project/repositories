@@ -1,0 +1,11 @@
+# The default repositories of the sbt launcher, and after Maven Central, Google's mirror of it: Central
+# limits the rate of the downloads (HTTP 429), which fails the CI. It comes second because it can lag
+# by a week. .sbtopts passes this file to sbt. Each of the three sbt builds has the same.
+[repositories]
+  local
+  maven-central
+  google-maven-central-mirror: https://maven-central.storage-download.googleapis.com/maven2/
+  sbt-maven-releases: https://repo.scala-sbt.org/scalasbt/maven-releases/, bootOnly
+  sbt-maven-snapshots: https://repo.scala-sbt.org/scalasbt/maven-snapshots/, bootOnly
+  typesafe-ivy-releases: https://repo.typesafe.com/typesafe/ivy-releases/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+  sbt-ivy-snapshots: https://repo.scala-sbt.org/scalasbt/ivy-snapshots/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
