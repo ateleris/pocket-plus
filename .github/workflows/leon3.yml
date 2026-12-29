@@ -1,0 +1,65 @@
+name: LEON3
+
+# Runs the C that GenC generates (pocketplus/native/generated) on a simulated LEON3, a 32-bit SPARC V8
+# (RISC) processor for space, and reports how many cycles a packet takes, next to the reference C. See
+# pocketplus/native/leon3/run.py.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pocketplus/native/generated/**
+      - pocketplus/native/leon3/**
+      - .github/workflows/leon3.yml
+  pull_request:
+    paths:
+      - pocketplus/native/generated/**
+      - pocketplus/native/leon3/**
+      - .github/workflows/leon3.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The job fails when the packets are not the ones of the host and of the reference C, when one does not decode to its
+  # input vector, or when one takes 5% more cycles than in pocketplus/native/leon3/baseline.json. The report is the job
+  # summary. The times of the reference are there to compare, and have no limit.
+  #
+  # This is the committed C, which ci.yml checks to be what GenC generates.
+  leon3:
+    name: LEON3 cycles (generated C)
+    # The cycles depend on the version of the cross compiler, and so on the one of Ubuntu.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # A fixed commit, so that its times only change with ours
+      - name: Checkout ccsds124 (the reference C)
+        uses: actions/checkout@v7
+        with:
+          repository: tanagraspace/ccsds124
+          ref: a049cfeec1900414be5b9fc0c18c49436cbb3c82
+          path: ccsds124
+
+      - name: Install the SPARC cross compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-sparc64-linux-gnu
+          sparc64-linux-gnu-gcc --version | head -1
+
+      # Not to depend on the server of SIS at each run
+      - name: Cache SIS
+        uses: actions/cache@v6
+        with:
+          path: pocketplus/native/build/sis
+          key: sis-${{ runner.os }}-${{ hashFiles('pocketplus/native/leon3/install-sis.sh') }}
+
+      - name: Install SIS
+        run: ./pocketplus/native/leon3/install-sis.sh
+
+      - name: Run the generated C on a simulated LEON3
+        run: |
+          python3 pocketplus/native/leon3/run.py --reference ccsds124/implementations/c \
+            --summary "$GITHUB_STEP_SUMMARY"

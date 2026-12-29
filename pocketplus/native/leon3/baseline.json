@@ -1,0 +1,14 @@
+{
+  "720/1%/update": {"encode": 405679, "decode": 144167},
+  "720/1%/full": {"encode": 434289, "decode": 196457},
+  "720/50%/update": {"encode": 435970, "decode": 175743},
+  "720/50%/full": {"encode": 431848, "decode": 185015},
+  "8192/1%/update": {"encode": 4583545, "decode": 1613805},
+  "8192/1%/full": {"encode": 4883214, "decode": 2195409},
+  "8192/50%/update": {"encode": 4959109, "decode": 2032885},
+  "8192/50%/full": {"encode": 4846165, "decode": 2148102},
+  "65535/1%/update": {"encode": 36639727, "decode": 12881734},
+  "65535/1%/full": {"encode": 39022428, "decode": 17559925},
+  "65535/50%/update": {"encode": 39611316, "decode": 16209786},
+  "65535/50%/full": {"encode": 38673642, "decode": 17099781}
+}

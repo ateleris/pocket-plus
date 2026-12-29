@@ -132,6 +132,15 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   guideline in the job summary and in code scanning, and fails only on a violation of a mandatory
   guideline: the GenC output does violate required and advisory ones (it has functions with several
   `return`, for one).
+- **Speed on a LEON3.** `native/leon3/run.py` runs the generated C on a simulated LEON3, a 32-bit SPARC V8
+  processor for space, and gives the cycles that a packet takes. The simulator is
+  [SIS](https://gitlab.rtems.org/rtems/tools/rtems-sis) of RTEMS (GPL-3.0), which
+  `native/leon3/install-sis.sh` builds; the compiler is the package `gcc-sparc64-linux-gnu` of Debian and
+  Ubuntu. The `LEON3` workflow (`.github/workflows/leon3.yml`) fails when a packet takes 5% more cycles than in
+  `native/leon3/baseline.json`, and when the packets are not the ones of the host, which has the other byte
+  order. After a change of speed that is wanted, run `run.py --update` and commit the new baseline. With
+  `--reference`, it also times the [reference C](https://github.com/tanagraspace/ccsds124) on the same input
+  vectors, to compare. The cycles are estimates for a few inputs, not a bound of the worst case.
 - **32-bit builds.** The flight target is 32-bit; `build.sh` honours `CC`, so
   `CC="cc -m32" ./native/build.sh` produces an i386 library (the dev container ships
   `gcc-multilib`/`libc6-dev-i386` on x86 hosts for this; CI does the same). It is a *compile* gate
