@@ -42,10 +42,10 @@ object R2Decoder {
   })
 
   /** Commit the reconstructed input and mask only after the validity checks have passed.
-    * The loss counters are left to the loss handling. This is not exported to C: it commits
-    * the scratch buffer `sentMask`, which only a decoding step fills. */
+    * Only a successful decoding step has a valid mask in the scratch buffer `sentMask`.
+    * The loss counters are left to the loss handling. */
   @opaque @inlineOnce
-  def advanceDecoder(st: R2DecoderState, input: BitArray): Unit = {
+  private def advanceDecoder(st: R2DecoderState, input: BitArray): Unit = {
     StaticChecks.require(input.valid)
     require(input.size == st.f)
     requireWitness(advanceDecoder(R2DecoderState.witness(), bits(8)))
