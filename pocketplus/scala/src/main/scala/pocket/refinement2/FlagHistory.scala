@@ -1,7 +1,7 @@
 package pocket.refinement2
 
 import datastructure.Utils
-import pocket.specification.EncoderState
+import pocket.specification.{EncDecUtils, EncoderState}
 import scala.annotation.tailrec
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
 import stainless.collection.{Cons, List, Nil}
@@ -91,8 +91,8 @@ object FlagHistory {
   @ghost @opaque @inlineOnce
   private def lemmaTwoFlags(seen: Boolean, flag: Boolean, rest: List[Boolean]): Unit = {
     ()
-  }.ensuring(_ => (Cons(seen, Cons(flag, rest)).count(b => b == true) > 1) ==
-    ((seen && flag) || Cons(seen || flag, rest).count(b => b == true) > 1))
+  }.ensuring(_ => (Cons(seen, Cons(flag, rest)).count(EncDecUtils.isTrue) > 1) ==
+    ((seen && flag) || Cons(seen || flag, rest).count(EncDecUtils.isTrue) > 1))
 
   /** Count p_t and the first V_t live history flags. Two set bits suffice for c_t. */
   @tailrec
@@ -113,7 +113,7 @@ object FlagHistory {
       if seen && flag then true
       else repeated(bits, n, i + 1, limit, seen || flag)
     }
-  }.ensuring(res => res == (Cons(seen, from(bits, n, i).take(BigInt(limit) - BigInt(i))).count(b => b == true) > 1))
+  }.ensuring(res => res == (Cons(seen, from(bits, n, i).take(BigInt(limit) - BigInt(i))).count(EncDecUtils.isTrue) > 1))
 
   def repeatedMask(bits: UShort, n: Int, pt: Boolean, vt: Int): Boolean = {
     require(0 <= n && n <= 15 && 0 <= vt && vt <= 15)
