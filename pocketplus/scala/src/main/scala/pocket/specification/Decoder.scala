@@ -47,6 +47,178 @@ object Decoder {
     }
   }.ensuring(res => res._1.size == packets.size && res._2.f == startState.f)
 
+  // ------------------------------------- DECODING A STREAM WITH LOST PACKETS -------------------------------------
+
+  /** The most that `missed` counts: V_t is at most 15, so 16 missed vectors are never covered. */
+  val NOT_SYNCHRONISED: BigInt = 16
+
+  /**
+    * The state of a decoder in a stream where output vectors can be lost or rejected.
+    *
+    * @param st the state after the last accepted output vector, with t advanced by the vectors missed since, so
+    *           that t stays the time step of the encoder
+    * @param missed number of output vectors since the last one after which `st` was right, mask included: 0
+    *               when the previous vector was such a vector, NOT_SYNCHRONISED when there was none
+    */
+  case class DecoderStateWithLoss(st: DecoderState, missed: BigInt) {
+    require(0 <= missed && missed <= NOT_SYNCHRONISED)
+  }
+
+  /**
+    * Decoder.step in a stream where output vectors can be lost: a lost vector is passed as None. A received
+    * vector is decoded with decodeVector from the state of the last accepted vector, and the result is kept when
+    * it is guaranteed:
+    *  - r_t = 1: I_t is in the vector in full, whatever the state;
+    *  - r_t = 0: the vectors missed are at most V_t, the effective robustness level that the vector announces
+    *    (bluebook section 2.1).
+    * Otherwise the vector is rejected. A lost vector and a rejected vector count as missed: they advance t and
+    * keep I_{t-1} and M_{t-1} of the last accepted vector.
+    *
+    * After an accepted vector the state is right, mask included, except for a vector with r_t = 1 that came after
+    * more than V_t missed vectors without the mask (f_t = 0, and X_t not all ones with V_t > 0): it is accepted
+    * and still counts as missed for the next ones (green book 3.3.4.2 d)).
+    *
+    * The robustness theorems (RobustnessProof) are stated on this function.
+    *
+    * @param yellowBookTrailingBits the rule on the bits that follow the output vector, see decodeVector
+    * @return (I_t if the vector is accepted, state for the next vector)
+    */
+  def stepWithLoss(s: DecoderStateWithLoss, otOpt: Option[List[Boolean]], yellowBookTrailingBits: Boolean): (Option[List[Boolean]], DecoderStateWithLoss) = {
+    val st = s.st
+    val missedState = DecoderStateWithLoss(
+      DecoderState(st.t + 1, st.f, st.itMinusOne, st.mtMinusOne),
+      if s.missed < NOT_SYNCHRONISED then s.missed + 1 else NOT_SYNCHRONISED)
+    otOpt match {
+      case None() => (None[List[Boolean]](), missedState)
+      case Some(ot) =>
+        (decodeVector(st, ot, yellowBookTrailingBits), readHeader(st.f, ot)) match {
+          case (Some((it, nextSt)), Some(header)) =>
+            val withinRobustness: Boolean = s.missed <= header.vt
+            if header.rt || withinRobustness then {
+              val maskIsRight: Boolean =
+                !header.rt || header.ft || withinRobustness || (header.vt > 0 && header.xtOnes == st.f)
+              (Some[List[Boolean]](it), DecoderStateWithLoss(nextSt, if maskIsRight then BigInt(0) else missedState.missed))
+            } else (None[List[Boolean]](), missedState)
+          case _ => (None[List[Boolean]](), missedState)
+        }
+    }
+  }.ensuring(res => res._2.st.f == s.st.f && (otOpt.isEmpty ==> res._1.isEmpty))
+
+  /**
+    * Counterpart of decodeTrace for a stream with losses: decodes the vectors one after the other with
+    * stepWithLoss, threading the decoder state. A lost vector is None, and gives None.
+    *
+    * @param startState decoder state before the first vector
+    * @param packets output vectors o_t, o_{t+1}, ..., or None if lost
+    */
+  def decodeTraceWithLoss(startState: DecoderStateWithLoss, packets: List[Option[List[Boolean]]], yellowBookTrailingBits: Boolean): (List[Option[List[Boolean]]], DecoderStateWithLoss) = {
+    decreases(packets)
+    packets match {
+      case Nil() => (List[Option[List[Boolean]]](), startState)
+      case Cons(ot, tail) =>
+        val (decoded, nextState) = stepWithLoss(startState, ot, yellowBookTrailingBits)
+        val (restDecoded, finalState) = decodeTraceWithLoss(nextState, tail, yellowBookTrailingBits)
+        (Cons(decoded, restDecoded), finalState)
+    }
+  }.ensuring(res => res._1.size == packets.size && res._2.st.f == startState.st.f)
+
+  /**
+    * Decodes one output vector from a state with Decoder.decodePacket or Decoder.decodePrefix, under one of two
+    * rules on the bits that follow the output vector o_t.
+    *
+    * Strict rule (yellowBookTrailingBits = false): Decoder.decodePacket. `bits` must be whole bytes, and o_t must
+    * be followed by its padding only: 0 to 7 bits, all zero. This is how a compressed packet is padded
+    * (CCSDS 124.0-Y-1, draft yellow book, March 2022, section 3.2: "At most 7 padding bits are added per
+    * compressed packet, all of which are defined to be zero").
+    *
+    * Yellow book rule (yellowBookTrailingBits = true): Decoder.decodePrefix, and the bits after o_t are ignored,
+    * whatever their number and value. The decoder test vectors of the yellow book need it (CCSDS 124.0-Y-1,
+    * section 3.3, test case 2):
+    *  - "If the Received Packet Length field is larger than the number of bits needed for decompressing a packet,
+    *    the remainder of the Compressed Packet Bitstream is to be ignored and decoding should resume normally at
+    *    the next byte."
+    *  - of the padding that completes the last byte of a received packet: "The value of these padding bits must
+    *    be ignored."
+    * These are considerations made "in addition to the normative specification" to produce the test vectors, not
+    * rules of the blue book. With this rule a corrupted packet that happens to decode as a shorter output vector
+    * is accepted, so it should be turned on to run these test vectors only.
+    *
+    * @return (I_t, state for the next step), or None if the vector does not decode under the chosen rule
+    */
+  def decodeVector(st: DecoderState, bits: List[Boolean], yellowBookTrailingBits: Boolean): Option[(List[Boolean], DecoderState)] = {
+    if yellowBookTrailingBits then
+      decodePrefix(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else if EncDecUtils.isByteAligned(bits) then
+      decodePacket(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else None()
+  }
+
+  /**
+    * What stepWithLoss reads of an output vector besides I_t and M_t.
+    *
+    * @param vt V_t, the effective robustness level
+    * @param ft f_t: q_t carries the mask
+    * @param rt r_t: u_t carries the whole I_t
+    * @param xtOnes number of ones of X_t
+    */
+  case class Header(vt: BigInt, ft: Boolean, rt: Boolean, xtOnes: BigInt)
+
+  /**
+    * Reads the header of the output vector at the start of `ot`, for vectors of F bits. It parses h_t and q_t as
+    * Decoder.decodeFieldsPrefix does, up to the flag r_t.
+    *
+    * @return the header, or None if `ot` is not well formed up to r_t
+    */
+  def readHeader(f: BigInt, ot: List[Boolean]): Option[Header] = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F)
+    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
+    if xtSize == -1 then None()
+    else {
+      val (xtEncoded, afterXt) = ot.splitAtIndex(xtSize)
+      val xt: List[Boolean] = RunLengthEncDec.runLengthDecode(xtEncoded, f)
+      val xtOnes: BigInt = hammingWeight(xt)
+      if afterXt.size < 4 then None()
+      else {
+        val (vtBits, afterVt) = afterXt.splitAtIndex(4)
+        val vt: BigInt = RunLengthEncDec.decodeNBits(vtBits)
+        val etSize: BigInt = if vt == 0 || isAllZero(xt) then 0 else 1
+        if afterVt.size < etSize then None()
+        else {
+          val (et, afterEt) = afterVt.splitAtIndex(etSize)
+          val ktSize: BigInt = if et == List(true) then xtOnes else 0
+          if afterEt.size < ktSize then None()
+          else {
+            val (kt, afterKt) = afterEt.splitAtIndex(ktSize)
+            val ctSize: BigInt = if kt.isEmpty then 0 else 1
+            if afterKt.size < ctSize + 1 then None()
+            else {
+              val (ct, afterCt) = afterKt.splitAtIndex(ctSize)
+              afterCt match {
+                case Cons(true, _) => Some(Header(vt, false, false, xtOnes)) // d_t = 1: f_t = r_t = 0
+                case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes))
+                case Cons(false, Cons(true, maskAndRest)) =>
+                  val maskSize = RunLengthEncDec.runLengthEncodingSize(maskAndRest, f)
+                  if maskSize == -1 then None()
+                  else
+                    maskAndRest.splitAtIndex(maskSize)._2 match {
+                      case Cons(rt, _) => Some(Header(vt, true, rt, xtOnes))
+                      case Nil() => None()
+                    }
+                case _ => None()
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   /**
     * Decodes the output vector o_t at the start of `bits`, and returns the bits that follow it. Unlike
     * Decoder.step, it does not assume that `bits` ends with o_t, and it assumes nothing on the bits that follow:

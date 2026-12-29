@@ -77,6 +77,17 @@ object BitVectors {
     }
   }
 
+  /** Every bit set in a is set in b. */
+  @ghost
+  def subBits(a: List[Boolean], b: List[Boolean]): Boolean = {
+    require(a.size == b.size)
+    decreases(a)
+    a match {
+      case Nil() => true
+      case Cons(h, tl) => (!h || b.head) && subBits(tl, b.tail)
+    }
+  }
+
   /** H(a), the number of '1' bits in a (bluebook section 5.2.4). Named for the same reason as EncDecUtils.isAllZero. */
   def hammingWeight(aa: List[Boolean]): BigInt = aa.count(b => b == true)
 

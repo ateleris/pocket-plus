@@ -535,6 +535,25 @@ object RunLengthEncDec {
     bitInsertionMsbFirst(base, b, bitExtractionMsbFirst(a, b)) == a
   })
 
+  @ghost @inlineOnce @opaque
+  def lemmaExtractionMsbFirstAllZero(a: List[Boolean], b: List[Boolean]): Unit = {
+    require(a.size == b.size && EncDecUtils.isAllZero(bitExtractionMsbFirst(a, b)))
+    decreases(b)
+    b match {
+      case Nil() => ()
+      case Cons(_, btl) => lemmaExtractionMsbFirstAllZero(a.tail, btl)
+    }
+  }.ensuring(_ => subBits(b, not(a)))
+
+  /** If BE(a, b) is all zero, a is zero wherever b is one. */
+  @ghost @inlineOnce @opaque
+  def lemmaExtractionAllZero(a: List[Boolean], b: List[Boolean]): Unit = {
+    require(a.size == b.size && EncDecUtils.isAllZero(bitExtractionFunction(a, b)))
+    RoundTripProof.lemmaIsAllZeroReverse(bitExtractionFunction(a, b))
+    ListSpecs.reverseReverse(bitExtractionMsbFirst(a, b))
+    lemmaExtractionMsbFirstAllZero(a, b)
+  }.ensuring(_ => subBits(b, not(a)))
+
   /**
     * Inserting BE(a,b) back into `base` recovers a, as long as a and base coincide outside of b.
     *

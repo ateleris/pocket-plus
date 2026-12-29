@@ -44,7 +44,7 @@ object EncoderState {
 
   def ptSetMoreThanOnce(pts: List[Boolean], pt: Boolean, historyLength: BigInt): Boolean = {
     require(historyLength >= 1)
-    Cons(pt, pts).take(historyLength).count(b => b == true) > 1
+    Cons(pt, pts).take(historyLength).count(EncDecUtils.isTrue) > 1
   }
 
   def paramsInvariant(t: BigInt, f: BigInt, m0: List[Boolean], pts: List[Boolean], itMinusOne: List[Boolean], btMinusOne: List[Boolean], mtMinusOne: List[Boolean], dts: List[List[Boolean]]): Boolean = {

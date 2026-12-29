@@ -46,6 +46,9 @@ object EncDecUtils {
     if n > 0 then lemmaFillFalseIsAllZero(n - 1)
   }.ensuring(_ => isAllZero(List.fill(n)(false)))
 
+  /** Named for the same reason as isAllZero: counts the set new-mask flags in ptSetMoreThanOnceInHistory. */
+  def isTrue(b: Boolean): Boolean = b
+
   /** Maximum robustness level R_t (bluebook 3.3.2). */
   val MAX_R: BigInt = 7
 

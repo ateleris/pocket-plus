@@ -30,6 +30,7 @@ def test_all_packets_received(f, tmp_path):
 @known_or_not
 @pytest.mark.parametrize("missed", ["lost", "corrupted"])
 def test_nothing_is_decoded_from_a_missed_packet_to_the_next_synchronization(f, missed, tmp_path):
+    """All packets have R_t = 0, and the mask changes at the missed step: V_t = 0 does not cover the loss."""
     packets = _packets(tmp_path)
     if missed == "lost":
         packets[1], status = records.Record(1, 0, b""), LOST
@@ -43,10 +44,30 @@ def test_nothing_is_decoded_before_the_first_synchronization(f, tmp_path):
     assert _decode(f, _packets(tmp_path)[1:], tmp_path) == (1, [FAILED, FAILED, *FIELDS[3:]])
 
 
-@pytest.mark.parametrize("flag", [MASK_ONLY, INPUT_ONLY], ids=["f-only", "r-only"])
-def test_the_mask_and_the_input_are_both_needed_to_synchronize(flag, tmp_path):
-    packets = _packets(tmp_path, flags=[SYNC, flag, SYNC], fields=[b"\x80"] * 3)
+def test_a_packet_with_the_mask_alone_is_not_decoded_first(tmp_path):
+    packets = _packets(tmp_path, flags=[SYNC, MASK_ONLY, SYNC], fields=[b"\x80"] * 3)
     assert _decode(UNKNOWN_F, packets[1:], tmp_path) == (1, [FAILED, b"\x80"])
+
+
+def test_a_packet_with_the_input_alone_is_decoded_but_does_not_synchronize(tmp_path):
+    """r_t = 1 gives F and I_t, but not the mask: the next packet, which has neither, is not decoded."""
+    packets = _packets(tmp_path, flags=[SYNC, INPUT_ONLY, 0x00, SYNC], fields=[b"\x80"] * 4)
+    assert _decode(UNKNOWN_F, packets[1:], tmp_path) == (1, [b"\x80", FAILED, b"\x80"])
+
+
+@known_or_not
+def test_a_packet_is_decoded_after_a_loss_that_its_robustness_covers(f, tmp_path):
+    """With R_t = 1, a packet is decoded when the one before it was lost, and not when two were (the mask
+    changes at each of the steps before, so V_t = R_t)."""
+    f_bits, flags = 8, [0x51, 0x51, 0x01, 0x01, 0x01, 0x01]
+    fields = [bytes([b]) for b in (0x00, 0x80, 0xc0, 0xe0, 0xf0, 0xf8)]  # one more bit changes at each step
+    packets = _packets(tmp_path, flags=flags, fields=fields, f=f_bits)
+    lost = records.Record(1, 0, b"")
+    known = f_bits if f == KNOWN_F else UNKNOWN_F
+    one = [*packets[:3], lost, *packets[4:]]
+    assert _decode(known, one, tmp_path) == (8, [*fields[:3], LOST, *fields[4:]])
+    two = [*packets[:3], lost, lost, packets[5]]
+    assert _decode(known, two, tmp_path) == (8, [*fields[:3], LOST, LOST, FAILED])
 
 
 def test_a_synchronization_packet_for_another_f_is_refused(tmp_path):
