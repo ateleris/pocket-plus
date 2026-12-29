@@ -67,11 +67,9 @@ jobs:
 
       # No ccsds124 checkout in this job, so everything that needs it skips rather than fails: the
       # reference-* adapters resolve their `source` under ${ccsds124_root}, and the reference
-      # datasets come from the same place. The mock contract tests and pocketrust still run.
-      # pocketplus (GenC) is left out until PocketImperative.scala has real bodies; the -k
-      # expression keeps pocketplus-scala.
+      # datasets come from the same place. The mock contract tests, pocketrust and pocketplus still run.
       - name: Run framework tests
-        run: uv run python -m pytest -k "not pocketplus or pocketplus-scala"
+        run: uv run python -m pytest
 
   integration:
     name: integration (build + validate, all real impls)
@@ -125,20 +123,19 @@ jobs:
           extraSbtFiles: '["pocket*/**/build.sbt", "pocket*/**/project/build.properties"]'
       - uses: sbt/setup-sbt@v1
 
-      # Every adapter except pocketplus, for the reason given in the unit job.
       - name: Build adapters
         run: uv run pocket-bench build -c config/ci.toml
              --impl reference-c --impl reference-cpp --impl pocketrust-u32 --impl pocketrust-u64
-             --impl pocketplus-scala
+             --impl pocketplus --impl pocketplus-scala
 
       # Split by capability so the gate is one every impl can meet: reference-cpp (compile-time
       # SUPPORTED_SIZES) rejects the sub-byte-F datasets, which the unit job asserts instead.
       #
       # These build rather than reusing the step above, which sizes reference-c's compile-time
       # CCSDS124_MAX_PACKET_LENGTH for bench where validate needs the codec default.
-      - name: Validate reference-c + pocketrust-u32 + pocketrust-u64 (every dataset)
+      - name: Validate reference-c + pocketrust-u32 + pocketrust-u64 + pocketplus (every dataset)
         run: uv run pocket-bench validate -c config/ci.toml
-             --impl reference-c --impl pocketrust-u32 --impl pocketrust-u64
+             --impl reference-c --impl pocketrust-u32 --impl pocketrust-u64 --impl pocketplus
              --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Validate reference-cpp (byte-aligned vectors)
