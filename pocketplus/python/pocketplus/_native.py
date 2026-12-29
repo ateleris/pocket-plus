@@ -117,7 +117,6 @@ class Compressor:
     def __init__(self, n: int, initial_mask=None):
         """Starts a stream of n-bit vectors with initial mask M_0 (all zero if None)."""
         self.n = n
-        self._nb = bytes_per_vector(n)
         mask = None
         if initial_mask is not None:
             if len(initial_mask) != n:
