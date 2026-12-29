@@ -157,9 +157,6 @@ object BitArray {
   /** The most significant bit of a word: the mask of position 0, that of position k is Msb >>> k. */
   val Msb: UInt = 1.toUInt << 31.toUInt
 
-  @ghost @pure def bitIndex(i: BigInt): (BigInt, BigInt) = {
-    i / WordBits -> i % WordBits
-  }
   /** Bit i of the words, MSB first. */
   @ghost @pure def bitAt(words: List[UInt], i: BigInt): Boolean = {
     require(0 <= i && i < WordBits * words.size)

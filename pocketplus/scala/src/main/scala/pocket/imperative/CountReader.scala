@@ -276,18 +276,4 @@ object CountReader {
     }
   }.ensuring(res => 1 <= res && res <= 67108865 &&
     BigInt(res) == countDecodePrefix(packet.toList.drop(BigInt(pos)))._1)
-
-  @opaque @inlineOnce
-  def readCount(packet: BitArray, pos: Int): Int = {
-    StaticChecks.require(packet.valid)
-    require(0 <= pos && pos <= packet.size)
-    requireWitness(readCount(Witnesses.bits(8), 0))
-    val n = countSize(packet, pos)
-    if n < 0 then Errors.ErrMalformed else readCountKnownSize(packet, pos, n)
-  }.ensuring(res => {
-    val bits = packet.toList.drop(BigInt(pos))
-    if bits.size < 1 || countDecodeSize(bits) <= 0 || countDecodeSize(bits) > bits.size ||
-       countDecodePrefix(bits)._1 <= 0 then res == Errors.ErrMalformed
-    else 1 <= res && res <= 67108865 && BigInt(res) == countDecodePrefix(bits)._1
-  })
 }
