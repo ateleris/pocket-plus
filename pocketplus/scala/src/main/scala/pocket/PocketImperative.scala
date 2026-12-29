@@ -111,9 +111,10 @@ object PocketImperative {
       0 <= BigInt(pos) && BigInt(pos) + src.toList.size - BigInt(i) <= dst.toList.size)
     decreases(src.size - i)
     requireWitness(copyBitsFrom(Witnesses.bits(32), 0, Witnesses.bits(8), 0))
-    @ghost val before = dst.toList
-    @ghost val size = dst.size
-    ghostExpr(assert(BigInt(src.size) == src.toList.size))
+    ghostExpr {
+      lemmaWidth(src, src.size)
+      assert(BigInt(pos) + src.toList.drop(BigInt(i)).size <= dst.toList.size)
+    }
     // Both bounds are explicit so Eva can check each access without relating the two indices.
     if i < src.size && pos < dst.size then {
       val bit = src(i)
@@ -124,18 +125,10 @@ object PocketImperative {
         ListLemmas.lemmaOverwriteStep(dst.toList, BigInt(pos), bit, src.toList.drop(BigInt(i + 1)))
       }
       dst(pos) = bit
-      ghostExpr {
-        assert(dst.valid && dst.size == size && dst.toList == before.updated(BigInt(pos), bit))
-        assert(dst.toList.size == before.size)
-        check(ListLemmas.overwrite(dst.toList, BigInt(pos + 1), src.toList.drop(BigInt(i + 1))) ==
-          ListLemmas.overwrite(before, BigInt(pos), src.toList.drop(BigInt(i))))
-      }
       copyBitsFrom(dst, pos + 1, src, i + 1)
     } else {
       ghostExpr {
         assert(i == src.size)
-        assert(BigInt(i) == src.toList.size)
-        assert(BigInt(pos) <= dst.toList.size)
         check(src.toList.drop(BigInt(i)) == Nil[Boolean]())
         ListLemmas.lemmaOverwriteEmpty(dst.toList, BigInt(pos))
       }

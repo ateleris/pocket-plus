@@ -165,7 +165,7 @@ object Extraction {
     require(input.size == mask.size && x.size == mask.size)
     val selector = if includeX then or(x, mask) else mask
     bitExtractionFunction(input.take(n), selector.take(n))
-  }
+  }.ensuring(rest => n != 0 || rest.isEmpty)
 
   @ghost @opaque @inlineOnce
   private def lemmaPendingInput(input: List[Boolean], mask: List[Boolean], x: List[Boolean],

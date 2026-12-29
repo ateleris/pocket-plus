@@ -3,14 +3,14 @@ package pocket.imperative
 import stainless.lang.{BigInt, StaticChecks, decreases, ghost => ghostExpr, old, requireWitness, unfold}
 import stainless.lang.StaticChecks.Ensuring
 import stainless.annotation.{cCode, ghost, inlineOnce, opaque, pure}
-import stainless.collection.{Cons, List, ListSpecs, Nil}
+import stainless.collection.{Cons, List, ListSpecs}
 import scala.annotation.tailrec
 import datastructure.Utils.{compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
 import pocket.ListLemmas
 import pocket.PocketExecSpecLemmas.{
   lemmaCountEncodeOne, lemmaCountEncodeSmall, lemmaCountPrefix, lemmaEncodeNBitsStep,
-  lemmaRunLengthEncodeZerosThenOne, lemmaShiftIsPow2, lemmaZerosThenZero
+  lemmaRunLengthEncodeZeros, lemmaRunLengthEncodeZerosThenOne, lemmaShiftIsPow2, lemmaZerosThenZero
 }
 import pocket.PocketImperative.{Errors, Layout, Witnesses}
 import pocket.specification.RunLengthEncDec.{
@@ -47,6 +47,7 @@ object RunLengthEncDecMut {
   def writeBit(out: BitArray, pos: Int, b: Boolean): Unit = {
     StaticChecks.require(out.valid)
     require(0 <= pos && pos < out.size)
+    requireWitness(writeBit(Witnesses.bits(8), 0, false))
     ghostExpr({
       val n = out.size
       datastructure.Utils.compareIntPreservedByToBigInt(pos, n)
@@ -229,13 +230,19 @@ object RunLengthEncDecMut {
   def pendingRunLength(x: BitArray, n: Int, run: Int): List[Boolean] = {
     require(x.valid && 0 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
     lemmaScanBounds(n, run, x.size)
-    runLengthEncode(List.fill(BigInt(run))(ZERO) ++ prefix(x, n).reverse)
-  }
+    val zeros = List.fill(BigInt(run))(ZERO)
+    if n == 0 then {
+      ListSpecs.rightUnitAppend(zeros)
+      lemmaRunLengthEncodeZeros(BigInt(run))
+    }
+    runLengthEncode(zeros ++ prefix(x, n).reverse)
+  }.ensuring(rest => n != 0 || rest == List(ONE, ZERO))
 
   /** The first i + 1 bits in reverse order are bit i followed by the first i bits in reverse order. */
   @ghost @opaque @inlineOnce
   def lemmaPrefixReverseCons(x: BitArray, i: Int): Unit = {
     require(x.valid && 0 <= i && i < x.size)
+    requireWitness(lemmaPrefixReverseCons(Witnesses.bits(8), 0))
     val size = x.size
     assert(BigInt(size) == x.toList.size)
     datastructure.Utils.compareIntPreservedByToBigInt(i, size)
@@ -282,17 +289,12 @@ object RunLengthEncDecMut {
       pending.size == count.size + remaining.size && remaining.size >= 0
   })
 
-  /** When no bit is left, the run of trailing zeros is encoded as the terminator 10, stated as the two bits that
-    * are written one after the other. */
+  /** The final two calls to writeBit append the terminator. */
   @ghost @opaque @inlineOnce
-  def lemmaPendingEnd(x: BitArray, run: Int, before: List[Boolean]): Unit = {
-    require(x.valid && x.size <= Layout.MaxF && 0 <= run && run <= x.size)
-    assert(prefix(x, 0).reverse == Nil[Boolean]())
-    unfold(pendingRunLength(x, 0, run))
-    ListSpecs.appendAssoc(before, List(ONE), List(ZERO))
-    ()
-  }.ensuring(_ => pendingRunLength(x, 0, run).size == 2 &&
-    before ++ pendingRunLength(x, 0, run) == (before ++ List(ONE)) ++ List(ZERO))
+  private def lemmaPendingEnd(before: List[Boolean], pending: List[Boolean]): Unit = {
+    require(pending == List(ONE, ZERO))
+    ListLemmas.lemmaAppendCons(before, ONE, List(ZERO))
+  }.ensuring(_ => pending.size == 2 && before ++ pending == (before ++ List(ONE)) ++ List(ZERO))
 
   /** Before the scan, everything is pending: the encoding of x read from its last bit to its first. */
   @ghost @opaque @inlineOnce
@@ -312,10 +314,11 @@ object RunLengthEncDecMut {
   def writeRunLengthFrom(x: BitArray, n: Int, run: Int, out: BitArray, pos: Int): Int = {
     StaticChecks.require(x.valid && out.valid)
     require(0 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n && 0 <= pos && pos <= out.size)
+    requireWitness(writeRunLengthFrom(Witnesses.bits(8), 8, 0, Witnesses.bits(16), 0))
     decreases(n)
     @ghost val before = prefix(out, pos)
     if (n == 0) {
-      ghostExpr(lemmaPendingEnd(x, run, before))
+      ghostExpr(lemmaPendingEnd(before, pendingRunLength(x, n, run)))
       if (out.size - pos < 2) {
         ghostExpr {
           subtractionIntPreservedByToBigInt(out.size, pos)
