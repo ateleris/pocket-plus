@@ -28,7 +28,7 @@ object R2DecoderProof {
   }
 
   /** The contract of both entry points: `st`, `out` and the returned `n` are what the specification
-    * gives for `packet` from the state `before`. A rejected packet leaves the compacted state, the
+    * gives for `packet` from the state `before`. A rejected packet leaves the R1 view, the
     * clock and the loss counters unchanged. */
   @ghost @pure @inline
   def agrees(before: R2DecoderState, st: R2DecoderState, packet: BitArray, out: BitArray,
@@ -38,12 +38,12 @@ object R2DecoderProof {
     before.lemmaInvariant()
     out.valid && out.size == st.f && st.f == before.f &&
       st.unknownMasks == before.unknownMasks && st.unknownInputs == before.unknownInputs &&
-      (expected(R2DecoderState.compact(before), before.t, packet.toList, padded) match {
-        case None() => n == Errors.ErrMalformed && st.t == before.t && R2DecoderState.compact(st) == R2DecoderState.compact(before)
+      (expected(R2DecoderState.r1View(before), before.t, packet.toList, padded) match {
+        case None() => n == Errors.ErrMalformed && st.t == before.t && R2DecoderState.r1View(st) == R2DecoderState.r1View(before)
         case Some((it, next, suffix)) =>
           0 < n && n <= packet.size && BigInt(n) + suffix.size == packet.toList.size &&
             suffix == packet.toList.drop(BigInt(n)) && out.toList == it &&
-            st.t == nextTime(before.t) && R2DecoderState.compact(st) == R1DecoderState.compact(next)
+            st.t == nextTime(before.t) && R2DecoderState.r1View(st) == R1DecoderState.compact(next)
       })
   }
 

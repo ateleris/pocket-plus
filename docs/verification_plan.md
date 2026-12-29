@@ -193,7 +193,9 @@ The mutable states and entry points are in `pocket.refinement2`. They use the la
 
 ### States
 
-The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation. They are `R2EncoderState` and `R2DecoderState`, each in its own file. Both follow the structure of the specification's `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. As for the R1 states, the companion object has a ghost `compact` function, here giving the R1 state that a mutable state stands for. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
+The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above). The decoder state follows green book 3.3.2, with F fixed at creation.
+
+`R2EncoderState` and `R2DecoderState` each live in their own file. Each companion object defines a ghost function `r1View` that reads the mutable state as an R1 value. Both classes follow the structure of the specification's `EncoderState`. They use a separate invariant function and a ghost `lemmaInvariant` that restates it for the prover. The invariant functions check bit array validity, a ghost property, so the classes call them through `StaticChecks.require`.
 
 ```scala
 case class R2EncoderState(
@@ -261,7 +263,7 @@ sentMask.valid && sentMask.size == f
 
 #### Correspondence with the functional states
 
-Both V0 and the imperative implementation project to R1. The [verification overview](verification_overview.md#mutable-state-in-the-second-refinement) gives the field correspondence. The projections agree when the two states represent the same stream. They omit scratch data, unused bits and inactive history slots.
+The proofs compare V0 and R2 states in R1. They apply `compact` to the V0 state and `r1View` to the mutable R2 state. The two results agree when the states represent the same stream. The R2 view omits scratch data, unused bits and inactive history slots. The [verification overview](verification_overview.md#mutable-state-in-the-second-refinement) gives the field correspondence.
 
 The encoder reads Vₜ before advancing the ring. To obtain Cₜ, count the consecutive set bits in `changeHistoryZero` starting at bit Rₜ and stopping before bit `min(t, 15)`. The age of a flag is independent of the physical ring slot. This lets the encoder compute Vₜ = Rₜ + Cₜ even after discarding older change vectors.
 

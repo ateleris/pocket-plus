@@ -14,7 +14,7 @@ import stainless.lang.{BigInt, StaticChecks, ghost => ghostExpr, old, requireWit
 import stainless.lang.StaticChecks.Ensuring
 import stainless.math.Unsigned.toUShort
 
-/** GenC entry points of the encoder. Each step refines R1Encoder.step on the compacted state. */
+/** GenC entry points of the encoder. Each step refines R1Encoder.step on the R1 view of the state. */
 object R2Encoder {
   /** Starts a stream: resets `st` to time step 0 with initial mask M_0 (blue book 4.1). Calling it again
     * restarts the stream.
@@ -38,9 +38,9 @@ object R2Encoder {
     st.historyHead = 0
     st.changeHistoryZero = 0.toUShort
     st.newMaskHistory = 0.toUShort
-    ghostExpr(unfold(R2EncoderState.compact(st)))
+    ghostExpr(unfold(R2EncoderState.r1View(st)))
   }.ensuring(_ => {
-    val s = R2EncoderState.compact(st)
+    val s = R2EncoderState.r1View(st)
     val zero = List.fill(BigInt(st.f))(false)
     initialMask.toList == old(initialMask).toList &&
       st.t == 0 && s.t == 0 && s.f == BigInt(st.f) &&
@@ -58,7 +58,7 @@ object R2Encoder {
       Utils.compareIntPreservedByToBigInt(robustnessT, Layout.MaxR)
     }
     FlagHistory.compVt(st.changeHistoryZero, historySize(st.t, 15), robustnessT)
-  }.ensuring(v => robustnessT <= v && v <= 15 && BigInt(v) == R1Encoder.compVt(R2EncoderState.compact(st), BigInt(robustnessT)))
+  }.ensuring(v => robustnessT <= v && v <= 15 && BigInt(v) == R1Encoder.compVt(R2EncoderState.r1View(st), BigInt(robustnessT)))
 
   /** Commit the state part of an encoding step after the packet fits. Only the proof
     * needs f_t, r_t and R_t, since none of them affects the next state.
@@ -74,7 +74,7 @@ object R2Encoder {
     require(input.size == st.f)
     StaticChecks.require(0 <= r && r <= Layout.MaxR && (BigInt(st.t) > r || (ft && rt)))
     requireWitness(advanceEncoder(R2EncoderState.witness(), bits(8), false, true, true, BigInt(0)))
-    @ghost val before = R2EncoderState.compact(st)
+    @ghost val before = R2EncoderState.r1View(st)
     ghostExpr {
       st.lemmaInvariant()
       Utils.compareIntPreservedByToBigInt(st.t, 0)
@@ -94,7 +94,7 @@ object R2Encoder {
     st.t = nextTime(st.t)
     ghostExpr(unfold(R1Encoder.step(before, input.toList, pt, ft, rt, r)))
   }.ensuring(_ => input.toList == old(input).toList &&
-    R2EncoderState.compact(st) == R1Encoder.step(R2EncoderState.compact(old(st)), input.toList, pt, ft, rt, r)._2)
+    R2EncoderState.r1View(st) == R1Encoder.step(R2EncoderState.r1View(old(st)), input.toList, pt, ft, rt, r)._2)
 
   /** One compression step (blue book sections 4 and 5.3): writes o_t into `out` and returns its length
     * in bits, or [[Errors.ErrCapacity]] if `out` is too small, in which case only scratch and output bits may change.
@@ -123,7 +123,7 @@ object R2Encoder {
     require(st.t > robustnessT || (sendMaskFlag && uncompressedFlag)) // blue book 3.3.2 c) and d); exact, as t saturates above MaxR
     require(out.size <= Layout.maxOutputBits(Layout.MaxF))
     requireWitness(encodeStep(R2EncoderState.witness(), bits(8), false, true, true, 0, bits(128)))
-    @ghost val before = R2EncoderState.compact(st)
+    @ghost val before = R2EncoderState.r1View(st)
     @ghost val r = BigInt(robustnessT)
     ghostExpr {
       st.lemmaInvariant()
@@ -132,7 +132,7 @@ object R2Encoder {
       Utils.compareIntPreservedByToBigInt(robustnessT, Layout.MaxR)
       Utils.compareIntPreservedByToBigInt(st.t, robustnessT)
       Utils.compareIntPreservedByToBigInt(st.t, 0)
-      unfold(R2EncoderState.compact(st))
+      unfold(R2EncoderState.r1View(st))
     }
     val vt = computeVt(st, robustnessT)
     val repeated = FlagHistory.repeatedMask(st.newMaskHistory, historySize(st.t, 15), newMaskFlag, vt)
@@ -166,18 +166,18 @@ object R2Encoder {
     }
     val end = PacketWriter.writePacket(input, st.yt, st.xt, vt, repeated, sendMaskFlag, uncompressedFlag, out)
     ghostExpr {
-      unfold(R2EncoderState.compact(st))
-      assert(R2EncoderState.compact(st) == before)
+      unfold(R2EncoderState.r1View(st))
+      assert(R2EncoderState.r1View(st) == before)
       if end < 0 then assert(end == Errors.ErrCapacity && packet.size > BigInt(out.size))
       else assert(end <= out.size && prefix(out, end) == packet)
     }
     if end >= 0 then advanceEncoder(st, input, newMaskFlag, sendMaskFlag, uncompressedFlag, r)
     end
   }.ensuring(res => {
-    val before = R2EncoderState.compact(old(st))
+    val before = R2EncoderState.r1View(old(st))
     val (packet, next) = R1Encoder.step(before, old(input).toList, newMaskFlag, sendMaskFlag, uncompressedFlag, BigInt(robustnessT))
     out.valid && out.size == old(out).size && input.toList == old(input).toList &&
-      (if res == Errors.ErrCapacity then packet.size > BigInt(out.size) && R2EncoderState.compact(st) == before
-       else 0 <= res && res <= out.size && prefix(out, res) == packet && R2EncoderState.compact(st) == next)
+      (if res == Errors.ErrCapacity then packet.size > BigInt(out.size) && R2EncoderState.r1View(st) == before
+       else 0 <= res && res <= out.size && prefix(out, res) == packet && R2EncoderState.r1View(st) == next)
   })
 }

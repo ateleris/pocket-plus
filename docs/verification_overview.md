@@ -150,11 +150,16 @@ state serves as a witness in the proof. Neither R1 step needs it at runtime.
 The second refinement lives in `pocket.refinement2`. The mutable states are
 [`R2EncoderState`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2EncoderState.scala) and
 [`R2DecoderState`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderState.scala).
-The ghost function `compact` in each companion object reads a mutable state as an R1 value, as
-`R1EncoderState.compact` and `R1DecoderState.compact` do for the V0 states. This gives a common
-comparison point with V0, even after the clock saturates or a change vector leaves the ring.
+Both refinements use R1 to compare states. The R1 function `compact` discards information
+from a V0 state that future steps no longer need. The R2 ghost function `r1View` reads
+the logical state from the mutable representation. For example, a V0 encoder state `s0`
+and an R2 encoder state `s2` correspond when
 
-| R1 field | Mutable state read by `R2EncoderState.compact` |
+```scala
+R1EncoderState.compact(s0) == R2EncoderState.r1View(s2)
+```
+
+| R1 field | Mutable state read by `R2EncoderState.r1View` |
 |---|---|
 | `t`, `f` | The clock (saturating at 16) and vector width, converted to `BigInt`. |
 | `itMinusOne`, `btMinusOne`, `mtMinusOne` | The first F bits of `lastInput`, `build` and `mask`, respectively. |
@@ -165,7 +170,7 @@ For example, after nine steps, the ring holds D₈ through D₂. With Rₜ = 7,
 the scan starts at bit 7, which records whether D₁ was zero. If D₁ was nonzero,
 Vₜ = 7. Otherwise the scan also counts D₀, which is always zero, giving Vₜ = 9.
 
-`R2DecoderState.compact` reads only `f`, `lastInput` and `mask`. Neither projection reads
+`R2DecoderState.r1View` reads only `f`, `lastInput` and `mask`. Neither R2 view reads
 scratch buffers, padding bits or the decoder's loss counters.
 
 [`R2Encoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Encoder.scala) and
@@ -214,7 +219,7 @@ Both postconditions are [`R2DecoderProof.agrees`](../pocketplus/scala/src/main/s
 which compares the call with the specification in the table. On success, both calls
 return the number of bits consumed. Dropping that many bits from the packet gives
 the suffix returned by the specification. The first F output bits are the
-reconstructed input, and `R2DecoderState.compact` of the new state equals
+reconstructed input, and `R2DecoderState.r1View` of the new state equals
 `R1DecoderState.compact` of the specification's next state. The R2 clock advances
 up to its saturation value. On `ErrMalformed` the view and clock are unchanged.
 The packet and the two loss counters are preserved in either case.

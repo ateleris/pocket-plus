@@ -15,7 +15,7 @@ import stainless.lang.{BigInt, Some, StaticChecks, ghost => ghostExpr, old, requ
 import stainless.lang.StaticChecks.Ensuring
 import stainless.proof.check
 
-/** GenC entry points of the decoder. Each one refines its counterpart in Decoder on the compacted state. */
+/** GenC entry points of the decoder. Each one refines its counterpart in Decoder on the R1 view of the state. */
 object R2Decoder {
   /** Reset the decoder to time step 0. The first packet supplies the full mask and
     * uncompressed input, even when the encoder starts with a nonzero initial mask.
@@ -33,9 +33,9 @@ object R2Decoder {
     st.mask.clear()
     st.unknownMasks = 0
     st.unknownInputs = 0
-    ghostExpr(unfold(R2DecoderState.compact(st)))
+    ghostExpr(unfold(R2DecoderState.r1View(st)))
   }.ensuring(_ => {
-    val s = R2DecoderState.compact(st)
+    val s = R2DecoderState.r1View(st)
     val zero = List.fill(BigInt(st.f))(false)
     st.t == 0 && st.unknownMasks == 0 && st.unknownInputs == 0 &&
       s.f == BigInt(st.f) && s.itMinusOne == zero && s.mtMinusOne == zero
@@ -53,9 +53,9 @@ object R2Decoder {
     copyBits(input, st.lastInput)
     copyBits(st.sentMask, st.mask)
     st.t = nextTime(st.t)
-    ghostExpr(unfold(R2DecoderState.compact(st)))
+    ghostExpr(unfold(R2DecoderState.r1View(st)))
   }.ensuring(_ => {
-    val s = R2DecoderState.compact(st)
+    val s = R2DecoderState.r1View(st)
     input.toList == old(input).toList &&
       st.f == old(st).f && st.t == nextTime(old(st).t) && s.f == BigInt(st.f) &&
       s.itMinusOne == input.toList && s.mtMinusOne == old(st).sentMask.toList &&
@@ -85,17 +85,17 @@ object R2Decoder {
     StaticChecks.require(packet.valid && out.valid && (!padded || isByteAligned(packet.toList)))
     require(out.size == st.f)
     requireWitness(decode(R2DecoderState.witness(), bits(128), bits(8), false))
-    @ghost val before = R2DecoderState.compact(st)
+    @ghost val before = R2DecoderState.r1View(st)
     ghostExpr {
       st.lemmaInvariant()
-      unfold(R2DecoderState.compact(st))
+      unfold(R2DecoderState.r1View(st))
       lemmaExpected(before, st.t, packet.toList, padded)
     }
     @ghost val result = expected(before, st.t, packet.toList, padded)
     val n = PacketReader.readFields(packet, st.lastInput, st.mask, st.xt, st.sentMask, out)
     ghostExpr {
-      unfold(R2DecoderState.compact(st))
-      assert(R2DecoderState.compact(st) == before)
+      unfold(R2DecoderState.r1View(st))
+      assert(R2DecoderState.r1View(st) == before)
       check(before.f == st.lastInput.toList.size)
       if n >= 0 then {
         compareIntPreservedByToBigInt(n, 0)
@@ -123,7 +123,7 @@ object R2Decoder {
         unfold(R1DecoderState.compact(next))
       }
       advanceDecoder(st, out)
-      ghostExpr(check(R2DecoderState.compact(st) == R1DecoderState.compact(next)))
+      ghostExpr(check(R2DecoderState.r1View(st) == R1DecoderState.compact(next)))
       n
     }
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, padded))

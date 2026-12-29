@@ -50,8 +50,8 @@ object R2EncoderState {
   /** The R1 state that `st` stands for: the live bits of the vectors and the live entries of the
     * histories. It leaves out the scratch buffers. */
   @ghost @pure
-  def compact(st: R2EncoderState): R1EncoderState = {
-    requireWitness(compact(witness()))
+  def r1View(st: R2EncoderState): R1EncoderState = {
+    requireWitness(r1View(witness()))
     st.lemmaInvariant()
     lemmaWidth(st.lastInput, st.f)
     lemmaWidth(st.mask, st.f)

@@ -43,8 +43,8 @@ object R2DecoderState {
   /** The R1 state that `st` stands for. It leaves out the clock, the loss counters and the scratch
     * buffers. */
   @ghost @pure
-  def compact(st: R2DecoderState): R1DecoderState = {
-    requireWitness(compact(witness()))
+  def r1View(st: R2DecoderState): R1DecoderState = {
+    requireWitness(r1View(witness()))
     st.lemmaInvariant()
     lemmaWidth(st.lastInput, st.f)
     lemmaWidth(st.mask, st.f)
