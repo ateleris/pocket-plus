@@ -193,7 +193,7 @@ The mutable states and entry points are in `pocket.refinement2`. They use the la
 
 ### States
 
-The encoder state follows green book table 5-1 (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation. Both classes follow the structure of `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
+The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation. Both classes follow the structure of `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
 
 ```scala
 case class EncoderState(

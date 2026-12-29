@@ -36,8 +36,9 @@ local development.
 
 `PocketPlus.Imperative` processes each stream in one fixed-size `ByteArray`.
 Vectors and packets are packed MSB first. The encoder keeps seven packed
-change vectors and a running count of older zero changes, following the Scala
-imperative layout. The original Scala step entry points are stubs, so the
+change vectors and a running count of older zero changes. The Scala imperative
+version also keeps seven change vectors, but replaces the count with 15 flags,
+one for each recent change vector, which tell whether it was zero. The
 executable behavior is checked against the functional specification and the C
 golden vectors.
 

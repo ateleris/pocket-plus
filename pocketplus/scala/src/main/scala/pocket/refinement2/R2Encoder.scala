@@ -29,7 +29,8 @@ object R2Encoder {
     yt.valid && yt.size == f
   }
 
-  /** Encoder state of one stream, laid out as in green book table 5-1; sized by the caller for a fixed f.
+  /** Encoder state of one stream, sized by the caller for a fixed f. It follows green book table 5-1,
+    * except that `changeHistoryZero` replaces the counter of zero change vectors before D_{t-7}.
     * R_t is not stored: it is an input of every step, as in the functional specification. */
   case class EncoderState(
       f: Int,

@@ -137,8 +137,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   i386 container. The codec itself is word-size agnostic — every value in the generated code and
   the shim is `int32_t`/`uint16_t`/`uint8_t`/`bool`, and the ctypes binding passes only opaque
   handles, byte buffers and `int32_t`/`bool` scalars, never a struct layout.
-- The verification gate is **red by design today**: the Scala carries no verification invariants yet,
-  so the array-bounds / overflow / termination VCs are unproven. It turns green as invariants are added.
+- The verification gate is **green**: every VC is proved. CI runs it on Linux and fails if a VC is
+  invalid or not proved, so a change to the Scala has to keep its proofs working.
 - To regenerate or verify outside VS, run the sbt commands that `build/Stainless.targets` and
   `python/pocketplus/verify.py` use, from `scala/`: `sbt genc` (writes `native/generated/`) and
   `sbt verify/clean verify/compile` (or `python -m pocketplus.verify`).
