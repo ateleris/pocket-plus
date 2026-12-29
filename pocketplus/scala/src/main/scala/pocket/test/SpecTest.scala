@@ -70,6 +70,24 @@ object SpecTest {
     ok
   }
 
+  /** EntryPoints.decode on the first packet of a stream (F = 44, f_t = r_t = 1, 64 bits, so no padding), followed
+    * by nothing, by a byte of zeros and by a byte with a bit set: the strict rule accepts the packet alone, and
+    * the rule of the yellow book test vectors (CCSDS 124.0-Y-1, section 3.3) ignores what follows. */
+  def runTrailingBits(): Boolean = {
+    val packet = bitsOf("10" + "0000" + "0" + "110" + "1" + "111" + "101010") ++ Array.fill(44)(false)
+    val zeros = packet ++ Array.fill(8)(false)
+    val junk = packet ++ bitsOf("00100000")
+    def decodes(bits: Array[Boolean], yellowBook: Boolean): Boolean = {
+      val start = EntryPoints.initialDecoderEntryState(stainless.lang.None[BigInt]()).get
+      EntryPoints.decode(start, toSList(bits), yellowBook)._1.isDefined
+    }
+    val strict = decodes(packet, false) && !decodes(zeros, false) && !decodes(junk, false)
+    val yellowBook = decodes(packet, true) && decodes(zeros, true) && decodes(junk, true)
+    val ok = packet.length == 64 && strict && yellowBook
+    println(s"${if (ok) "PASS" else "FAIL"}  trailing bits: strict rule and yellow book rule")
+    ok
+  }
+
   /** A packet sequence: F, robustness R, initial mask, per-packet input + explicit {pt,ft,rt}
     * flags, and the golden byte-padded, concatenated compressed output. */
   case class SeqCase(name: String, f: Int, robustnessT: Int, m0: Array[Boolean],
@@ -132,7 +150,7 @@ object SpecTest {
     )
     val seqCases = loadDifferentialCases("src/test/res/test-vectors/differential/cases.json")
 
-    val ok = cases.map(run) ++ seqCases.map(runSeq) :+ runInputVectorLength()
+    val ok = cases.map(run) ++ seqCases.map(runSeq) :+ runInputVectorLength() :+ runTrailingBits()
     if (!ok.forall(identity)) sys.exit(1)
   }
 }
