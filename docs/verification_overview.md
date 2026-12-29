@@ -26,6 +26,10 @@ The `pocket.specification` package defines the reference version (V0).
 - [`ListUtils.scala`](../pocketplus/scala/src/main/scala/pocket/specification/ListUtils.scala): lemmas about lists.
 - [`RoundTripProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala):
   the round-trip proof, for one packet and for a trace.
+- [`RobustnessProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/RobustnessProof.scala):
+  the round trip of a trace with losses of up to Vₜ packets, from a decoder in sync.
+- [`SynchronizationProof.scala`](../pocketplus/scala/src/main/scala/pocket/specification/SynchronizationProof.scala):
+  the same round trip from the start of a stream, where the decoder only knows F.
 
 **States**
 
