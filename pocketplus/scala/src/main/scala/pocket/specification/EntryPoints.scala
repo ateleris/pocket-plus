@@ -19,7 +19,29 @@ import stainless.lang.StaticChecks.*
   */
 object EntryPoints {
 
-  // ------------------------------------- CHECKED CREATION OF THE STATES AND CHECKED ENCODING -------------------------------------
+  // ------------------------------------- MAIN ENTRY POINTS -------------------------------------
+  // A caller uses two functions, one per direction:
+  //  - encode: checks the input vector and the parameters of the step, then calls the verified Encoder.step;
+  //  - decode: finds F if needed, then calls the verified Decoder.decodePrefix (Decoder.step on an output
+  //    vector that may be followed by other bits), and tracks whether the decoder is synchronised.
+  // The states they work on are created by initialEncoderState and initialDecoderEntryState. On the decoder
+  // side a lost packet is reported with afterLostPacket. A caller that holds bytes converts them with readField,
+  // readPacket and toBytes (section BYTES AND LISTS OF BITS).
+
+  /**
+    * MAIN ENTRY POINT OF THE ENCODER. TRUSTED (no specification is proven on it). Encoder.step with its
+    * preconditions checked: None, and no step, if I_t does not have F bits, R_t is not in 0..MAX_R, or f_t and
+    * r_t are not both set while t <= R_t (bluebook 3.3.2 c) and d)).
+    *
+    * @param st encoder state, from initialEncoderState or from the previous call
+    * @return (output vector o_t, state for the next call)
+    */
+  def encode(st: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean,
+             robustnessT: BigInt): Option[(List[Boolean], EncoderState)] = {
+    if it.size == st.f && 0 <= robustnessT && robustnessT <= EncDecUtils.MAX_R && (st.t > robustnessT || (ft && rt)) then
+      Some(Encoder.step(st, it, pt, ft, rt, robustnessT))
+    else None()
+  }
 
   /**
     * TRUSTED (no specification is proven on it). The encoder state at t = 0 for vectors of F bits and the
@@ -33,26 +55,79 @@ object EntryPoints {
   }
 
   /**
-    * TRUSTED (no specification is proven on it). Encoder.step with its preconditions checked: None, and no
-    * step, if I_t does not have F bits, R_t is not in 0..MAX_R, or f_t and r_t are not both set while
-    * t <= R_t (bluebook 3.3.2 c) and d)).
+    * TRUSTED. What the decoder entry point keeps between two packets.
+    *
+    * @param f F, or None while it is not known
+    * @param st the state of the verified decoder, or None while the decoder is not synchronised with the
+    *           encoder: before the first packet with f_t = r_t = 1, and from a lost or rejected packet to the
+    *           next one with f_t = r_t = 1
     */
-  def encoderStep(st: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean,
-                  robustnessT: BigInt): Option[(List[Boolean], EncoderState)] = {
-    if it.size == st.f && 0 <= robustnessT && robustnessT <= EncDecUtils.MAX_R && (st.t > robustnessT || (ft && rt)) then
-      Some(Encoder.step(st, it, pt, ft, rt, robustnessT))
-    else None()
+  case class DecoderEntryState(f: Option[BigInt], st: Option[DecoderState]) {
+    require(f match {
+      case Some(fv) => 1 <= fv && fv <= RunLengthEncDec.MAX_F && (st match {
+        case Some(s) => s.f == fv
+        case None() => true
+      })
+      case None() => st.isEmpty
+    })
   }
 
   /**
-    * TRUSTED (no specification is proven on it). A decoder state at t = 0 for vectors of F bits, or None if F
-    * is not in 1..MAX_F. I_{t-1} and M_{t-1} are all zero: the decoder is only synchronised once it has decoded
-    * an output vector with f_t = r_t = 1.
+    * TRUSTED (no specification is proven on it). The state of the decoder entry point before the first packet,
+    * not synchronised. F is given if the caller knows it; None is returned if it is not in 1..MAX_F.
     */
-  def initialDecoderState(f: BigInt): Option[DecoderState] = {
-    if 1 <= f && f <= RunLengthEncDec.MAX_F then
-      Some(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)))
-    else None()
+  def initialDecoderEntryState(f: Option[BigInt]): Option[DecoderEntryState] = {
+    f match {
+      case None() => Some(DecoderEntryState(None[BigInt](), None[DecoderState]()))
+      case Some(fv) =>
+        if 1 <= fv && fv <= RunLengthEncDec.MAX_F then Some(DecoderEntryState(Some(fv), None[DecoderState]()))
+        else None()
+    }
+  }
+
+  /**
+    * TRUSTED (no specification is proven on it). The state after a packet that was lost: the decoder is no
+    * longer synchronised. Decoding the next packets from the old state could give wrong inputs without any error.
+    */
+  def afterLostPacket(s: DecoderEntryState): DecoderEntryState = DecoderEntryState(s.f, None[DecoderState]())
+
+  /**
+    * MAIN ENTRY POINT OF THE DECODER. TRUSTED (no specification is proven on it). Decodes the next packet of a
+    * stream.
+    *  - Synchronised: the output vector is decoded with the verified Decoder.decodePrefix, which is Decoder.step
+    *    on an output vector followed by other bits (theoremDecodePrefixEquivalent). The bits after the output
+    *    vector are ignored, as the yellow book asks. A packet that does not decode is rejected and the decoder
+    *    is no longer synchronised.
+    *  - Not synchronised: only a packet with f_t = r_t = 1 is decoded (decodeDiscoverF), and only if its F is
+    *    the known one when F is known. It gives F if F was not known. Any other packet is rejected; if it is cut
+    *    inside I_t and F is not known, it still gives F (inputVectorLengthOfTruncated).
+    *
+    * @param s state, from initialDecoderEntryState, afterLostPacket or the previous call
+    * @param bits the bits received for the packet: the output vector o_t, followed by any bits
+    * @return (I_t, or None if the packet is rejected; state for the next call)
+    */
+  def decode(s: DecoderEntryState, bits: List[Boolean]): (Option[List[Boolean]], DecoderEntryState) = {
+    s.st match {
+      case Some(st) =>
+        Decoder.decodePrefix(st, bits) match {
+          case Some((it, next, _)) => (Some[List[Boolean]](it), DecoderEntryState(s.f, Some(next)))
+          case None() => (None[List[Boolean]](), afterLostPacket(s))
+        }
+      case None() =>
+        decodeDiscoverF(bits) match {
+          case Some((it, next, _)) if s.f.isEmpty || s.f == Some(next.f) =>
+            (Some[List[Boolean]](it), DecoderEntryState(Some(next.f), Some(next)))
+          case _ =>
+            val f: Option[BigInt] =
+              if s.f.isEmpty then
+                inputVectorLengthOfTruncated(bits) match {
+                  case Some(fv) if 1 <= fv && fv <= RunLengthEncDec.MAX_F => Some(fv)
+                  case _ => None[BigInt]()
+                }
+              else s.f
+            (None[List[Boolean]](), DecoderEntryState(f, None[DecoderState]()))
+        }
+    }
   }
 
   // ------------------------------------- BYTES AND LISTS OF BITS -------------------------------------
