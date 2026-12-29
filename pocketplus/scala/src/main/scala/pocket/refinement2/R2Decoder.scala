@@ -190,17 +190,21 @@ object R2Decoder {
       Errors.ErrMalformed
     } else {
       ghostExpr {
+        compareIntPreservedByToBigInt(st.t, 0)
+        lemmaWidth(out, st.f)
+        lemmaWidth(st.sentMask, st.f)
+      }
+      @ghost val next = SpecDecoderState(BigInt(st.t) + 1, before.f, out.toList, st.sentMask.toList)
+      ghostExpr {
         val rest = packet.toList.drop(BigInt(n))
         check(!padded || (rest.size <= 7 && isAllZero(rest)))
         check(Decoder.decodeFieldsPrefix(before.f, before.itMinusOne, before.mtMinusOne, packet.toList) ==
           Some((out.toList, st.sentMask.toList, rest)))
-        val next = result.get._2
         check(result == Some((out.toList, next, rest)))
-        check(next.f == BigInt(st.f) && next.itMinusOne == out.toList && next.mtMinusOne == st.sentMask.toList)
         unfold(R1DecoderState.compact(next))
       }
       advanceDecoder(st, out)
-      ghostExpr(check(decoderView(st) == R1DecoderState.compact(result.get._2)))
+      ghostExpr(check(decoderView(st) == R1DecoderState.compact(next)))
       n
     }
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, padded))
