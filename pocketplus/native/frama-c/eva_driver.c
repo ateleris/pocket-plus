@@ -114,7 +114,6 @@ static void check_encoder_init(void) {
 static void check_encoder_update(void) {
     EncoderState st = any_encoder_state();
     BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
-    computeVt(&st, Frama_C_interval(0, MAX_R));
     advanceEncoder(&st, &input, any_bool());
 }
 
@@ -161,12 +160,6 @@ static void check_decoder_init(void) {
     decoderInit(&st);
 }
 
-static void check_decoder_update(void) {
-    DecoderState st = any_decoder_state();
-    BitArray input = any_bits(dec_out, F_WORDS, PP_EVA_F);
-    advanceDecoder(&st, &input);
-}
-
 /* One step from any state, on any packet of packet_size bits: the decoder has no precondition on
    the content of the packet. */
 static void check_decode_step(int32_t packet_size) {
@@ -191,7 +184,6 @@ void eva_main(void) {
     check_encoder_init();
     check_decoder_init();
     check_encoder_update();
-    check_decoder_update();
     /*@ loop unroll 7; */ /* SIZES */
     for (int32_t i = 0; i < SIZES; i++) {
         check_run_length(sizes[i]);

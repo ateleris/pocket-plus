@@ -74,9 +74,8 @@ object R2Decoder {
   })
 
   /** Commit the reconstructed input and mask only after the validity checks have passed.
-    * The loss counters are left to the loss handling.
-    * The Eva driver also checks this operation independently. */
-  @cCode.`export`
+    * The loss counters are left to the loss handling. This is not exported to C: it commits
+    * the scratch buffer `sentMask`, which only a decoding step fills. */
   @opaque @inlineOnce
   def advanceDecoder(st: DecoderState, input: BitArray): Unit = {
     StaticChecks.require(input.valid)

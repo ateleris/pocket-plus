@@ -41,6 +41,7 @@ static void EncoderVectors_update(bool started, BitArray* last, BitArray* build,
 static STAINLESS_FUNC_PURE uint16_t FlagHistory_push(uint16_t bits, bool b);
 static int32_t Insertion_readFrom(BitArray* packet, int32_t pos, BitArray* base, BitArray* mask, BitArray* x, bool includeX, bool forMask, bool read, BitArray* out, int32_t i);
 static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray* out, int32_t n);
+static void advanceDecoder(DecoderState* st, BitArray* input);
 static STAINLESS_FUNC_PURE bool allZeroFrom(BitArray* bits, int32_t i);
 static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i);
 static STAINLESS_FUNC_PURE uint32_t apply_uint32(array_uint32* thiss, int32_t i);
@@ -49,6 +50,7 @@ static STAINLESS_FUNC_PURE int32_t bitsPerSlot(int32_t f);
 static void clear(BitArray* thiss);
 static void clearFrom(BitArray* thiss, int32_t k);
 static STAINLESS_FUNC_PURE int32_t compVt(uint16_t bits, int32_t n, int32_t r);
+static STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT);
 static void copyBits(BitArray* src, BitArray* dst);
 static void copyBitsFrom(BitArray* dst, int32_t pos, BitArray* src, int32_t i);
 static STAINLESS_FUNC_PURE int32_t countSize(BitArray* packet, int32_t pos);
@@ -117,11 +119,11 @@ static STAINLESS_FUNC_PURE bool zeroYFrom(BitArray* mask, BitArray* x, int32_t i
 static const int32_t WordShift = 5;
 static const uint32_t Msb = 1U << 31U;
 static const int32_t BitMask = 31;
-static const int32_t TSaturation = 16;
 static const int32_t HistoryVectors = 7;
 static const int32_t MaxF = 65535;
-static const int32_t MaxR = 7;
+static const int32_t TSaturation = 16;
 static const int32_t ErrMalformed = -2;
+static const int32_t MaxR = 7;
 static const int32_t ErrCapacity = -1;
 
 
@@ -347,8 +349,7 @@ static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray*
     }
 }
 
-void advanceDecoder(DecoderState* st, BitArray* input) {
-    assert((size(input) == st->f));
+static void advanceDecoder(DecoderState* st, BitArray* input) {
     copyBits(input, &st->lastInput);
     copyBits(&st->sentMask, &st->mask);
     st->t = nextTime(st->t);
@@ -425,8 +426,7 @@ static STAINLESS_FUNC_PURE int32_t compVt(uint16_t bits, int32_t n, int32_t r) {
     return skipZeros(bits, n, r);
 }
 
-STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT) {
-    assert((0 <= robustnessT && robustnessT <= MaxR));
+static STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT) {
     return compVt(st->changeHistoryZero, historySize(st->t, 15), robustnessT);
 }
 

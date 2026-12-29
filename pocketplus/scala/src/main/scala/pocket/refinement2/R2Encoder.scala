@@ -86,8 +86,7 @@ object R2Encoder {
       s.dts.isEmpty && s.zeros.isEmpty && s.pts.isEmpty
   })
 
-  /** Read V_t before committing the current change. The Eva driver also calls it directly. */
-  @cCode.`export`
+  /** Read V_t before committing the current change. */
   def computeVt(st: EncoderState, robustnessT: Int): Int = {
     require(0 <= robustnessT && robustnessT <= Layout.MaxR)
     requireWitness(computeVt(witnessState(), 0))

@@ -70,10 +70,8 @@ typedef struct {
 
 /* ---------------------- function declarations ----- */
 
-void advanceDecoder(DecoderState* st, BitArray* input);
 void advanceEncoder(EncoderState* st, BitArray* input, bool pt);
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f);
-STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT);
 int32_t decodePacket(DecoderState* st, BitArray* packet, BitArray* out);
 int32_t decodeStep(DecoderState* st, BitArray* packet, BitArray* out);
 void decoderInit(DecoderState* st);
