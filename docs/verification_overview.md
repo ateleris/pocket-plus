@@ -146,8 +146,30 @@ for one packet. For a lossless trace, it combines the two trace lemmas with the
 [V0 trace theorem](../pocketplus/scala/src/main/scala/pocket/specification/RoundTripProof.scala#L72)
 to prove that R1 recovers every input and ends in sync.
 
-The round-trip theorems start from a projected encoder state and its decoder view. The full V0
-state serves as a witness in the proof. Neither R1 step needs it at runtime.
+### Lost packets
+
+[`R1Decoder.stepWithLoss`](../pocketplus/scala/src/main/scala/pocket/refinement1/R1Decoder.scala)
+is `Decoder.stepWithLoss` without the clock. A lost packet is `None`. The state adds one number,
+`missed`: how many vectors went by since the last one after which the state was right.
+`missedAfter` decides from this count and the packet header whether the decoded vector is
+guaranteed. `lemmaR1StepWithLossEquivalent` and `lemmaR1DecodeTraceWithLossEquivalent` prove
+that V0 and V1 accept, reject and count alike on any sequence of packets and losses.
+
+Two theorems of `R1RoundTripProof` cover traces with losses. Both require each loss to be
+within the robustness (`RobustnessProof.validTraceWithLoss`). R1 then recovers the input
+vector of every packet it receives and ends in sync, with no vector counted as missed.
+
+| Theorem | Decoder before the trace |
+|---|---|
+| `traceRoundTripWithLossesTheorem` | In sync with the encoder, at any time step. |
+| `streamRoundTripTheorem` | Any state with the right F, not synchronised. The encoder is at t = 0 with any M₀. |
+
+The second one is the round trip of a whole stream. While t ≤ Rₜ every packet carries
+the full mask and the raw input, so the first one received synchronises the decoder
+(`SynchronizationProof.lemmaSynchronisingPacket`), also after a loss at the start.
+
+The theorems start from a projected encoder state. The full V0 state serves as a witness in
+the proof. No R1 step needs it at runtime.
 
 ## Mutable state in the second refinement
 
