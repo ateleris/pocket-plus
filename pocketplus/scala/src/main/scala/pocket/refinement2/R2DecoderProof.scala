@@ -22,7 +22,6 @@ object R2DecoderProof {
       Option[(List[Boolean], DecoderState, List[Boolean])] = {
     require(0 <= t && (!padded || isByteAligned(packet)))
     requireWitness(expected(R1DecoderState(1, List(false), List(false)), 0, List[Boolean](), true))
-    compareIntPreservedByToBigInt(t, 0)
     val state = DecoderState(BigInt(t), s.f, s.itMinusOne, s.mtMinusOne)
     if padded then Decoder.decodePacket(state, packet) else Decoder.decodePrefix(state, packet)
   }

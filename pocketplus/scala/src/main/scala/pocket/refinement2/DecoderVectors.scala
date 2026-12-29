@@ -40,15 +40,11 @@ object DecoderVectors {
     requireWitness(readFrom(Witnesses.bits(8), 0, Witnesses.bits(8), 0, true, Witnesses.bits(8)))
     decreases(out.size - i)
     ghostExpr {
-      lemmaWidth(src, src.size)
       lemmaWidth(base, out.size)
       lemmaWidth(out, out.size)
       compareIntPreservedByToBigInt(i, 0)
-      compareIntPreservedByToBigInt(i, out.size)
-      compareIntPreservedByToBigInt(pos, 0)
       subtractionIntPreservedByToBigInt(out.size, i)
       subtractionIntPreservedByToBigInt(src.size, out.size - i)
-      compareIntPreservedByToBigInt(pos, src.size - (out.size - i))
     }
     @ghost val before = out.toList
     if i < out.size && pos < src.size then {

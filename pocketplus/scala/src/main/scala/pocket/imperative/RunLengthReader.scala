@@ -70,14 +70,11 @@ object RunLengthReader {
     require(!bits.isEmpty && 0 < width && width <= bits.size && countDecodeSize(bits) == width)
     require(countDecodePrefix(bits) == (count, rest))
     val extra = runLengthEncodingSize(rest, n - count)
-    unfold(runLengthEncodingSize(bits, n))
     unfold(expected(bits, n, pos, suffix))
     unfold(expected(rest, n - count, pos + width, Cons(true, List.fill(count - 1)(false) ++ suffix)))
     if extra != -1 then {
       lemmaCountInPrefix(bits, width, extra)
       val field = bits.take(width + extra)
-      assert(field.size > 2)
-      unfold(runLengthDecode(field, n))
       val zeros = List.fill(count - 1)(false)
       val decoded = runLengthDecode(rest.take(extra), n - count)
       assert(runLengthDecode(field, n) == zeros ++ Cons(true, decoded))
@@ -99,18 +96,7 @@ object RunLengthReader {
     requireWitness(readFrom(Witnesses.firstBitSet(8), 0, Witnesses.firstBitSet(1), 0, List(true)))
     decreases(n)
     @ghost val bits = packet.toList.drop(BigInt(pos))
-    ghostExpr {
-      lemmaWidth(packet, packet.size)
-      compareIntPreservedByToBigInt(pos, 0)
-      compareIntPreservedByToBigInt(pos, packet.size)
-      compareIntPreservedByToBigInt(packet.size, Int.MaxValue)
-      compareIntPreservedByToBigInt(n, 0)
-      compareIntPreservedByToBigInt(n, Layout.MaxF)
-      subtractionIntPreservedByToBigInt(packet.size, pos)
-      compareIntPreservedByToBigInt(packet.size - pos, 2)
-      assert(bits.size == BigInt(packet.size - pos))
-      unfold(expected(bits, BigInt(n), BigInt(pos), suffix))
-    }
+    ghostExpr(unfold(expected(bits, BigInt(n), BigInt(pos), suffix)))
     @ghost val result = expected(bits, BigInt(n), BigInt(pos), suffix)
     if pos > packet.size - 2 then {
       ghostExpr(check(result._1 == -1))
@@ -122,11 +108,8 @@ object RunLengthReader {
       }
       if packet(pos) && !packet(pos + 1) then {
         ghostExpr {
-          additionIntPreservedByToBigInt(pos, 2)
           lemmaReverseZeros(BigInt(n))
           assert(runLengthEncodingSize(bits, BigInt(n)) == 2)
-          assert(bits.take(2) == List(true, false))
-          unfold(runLengthDecode(bits.take(2), BigInt(n)))
           check(result._1 != -1 && result._1 == BigInt(pos + 2) && result._2 == out.toList)
         }
         pos + 2
@@ -190,7 +173,6 @@ object RunLengthReader {
       val size = runLengthEncodingSize(bits, BigInt(out.size))
       unfold(expected(bits, BigInt(out.size), BigInt(pos), Nil[Boolean]()))
       compareIntPreservedByToBigInt(pos, 0)
-      compareIntPreservedByToBigInt(pos, packet.size)
       compareIntPreservedByToBigInt(pos, end)
       compareIntPreservedByToBigInt(end, packet.size)
       if size != -1 then ListSpecs.rightUnitAppend(runLengthDecode(bits.take(size), BigInt(out.size)).reverse)

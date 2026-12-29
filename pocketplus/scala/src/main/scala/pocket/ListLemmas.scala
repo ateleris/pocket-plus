@@ -140,8 +140,6 @@ object ListLemmas {
   @ghost @opaque @inlineOnce
   def lemmaOverwriteAll[A](dst: List[A], src: List[A]): Unit = {
     require(dst.size == src.size)
-    assert(dst.drop(src.size) == Nil[A]())
-    ListSpecs.rightUnitAppend(src)
   }.ensuring(_ => overwrite(dst, 0, src) == src)
 
   @ghost @opaque @inlineOnce

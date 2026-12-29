@@ -10,27 +10,19 @@ import pocket.specification.EncDecUtils.isAllZero
 import pocket.specification.RunLengthEncDec.bitExtractionFunction
 import scala.annotation.tailrec
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
-import stainless.collection.{Cons, List, ListSpecs}
+import stainless.collection.{Cons, List}
 import stainless.lang.{BigInt, StaticChecks, decreases, ghost => ghostExpr, old, requireWitness}
 import stainless.lang.StaticChecks.Ensuring
 
 /** BE(a, b) emits the selected bits from last to first. The arguments of BE for y_t
   * are themselves reversed, so we scan forwards for y_t and backwards for u_t. */
 object Extraction {
-  @ghost @opaque @inlineOnce
-  private def lemmaExtractCons(a: List[Boolean], b: List[Boolean], bit: Boolean, selected: Boolean): Unit = {
-    require(a.size == b.size)
-  }.ensuring(_ => bitExtractionFunction(Cons(bit, a), Cons(selected, b)) ==
-    (if selected then bitExtractionFunction(a, b) ++ List(bit) else bitExtractionFunction(a, b)))
-
   /** Appending one selected bit puts it at the front of the extraction. */
   @ghost @opaque @inlineOnce
   private[refinement2] def lemmaExtractSnoc(a: List[Boolean], b: List[Boolean], bit: Boolean, selected: Boolean): Unit = {
     require(a.size == b.size)
     decreases(a)
     if a.nonEmpty then {
-      lemmaExtractCons(a.tail, b.tail, a.head, b.head)
-      lemmaExtractCons(a.tail ++ List(bit), b.tail ++ List(selected), a.head, b.head)
       lemmaExtractSnoc(a.tail, b.tail, bit, selected)
     }
   }.ensuring(_ => bitExtractionFunction(a ++ List(bit), b ++ List(selected)) ==
@@ -84,7 +76,6 @@ object Extraction {
   @ghost @opaque @inlineOnce
   private def lemmaWrittenAll(before: List[Boolean], rest: List[Boolean]): Unit = {
     require(rest.isEmpty)
-    ListSpecs.rightUnitAppend(before)
     ()
   }.ensuring(_ => before ++ rest == before)
 
@@ -100,15 +91,10 @@ object Extraction {
     if !selected then pos
     else if pos == out.size then Errors.ErrCapacity
     else {
-      ghostExpr {
-        Utils.additionIntPreservedByToBigInt(pos, 1)
-        lemmaAppendCons(prefix(out, pos), bit, rest)
-      }
+      ghostExpr(lemmaAppendCons(prefix(out, pos), bit, rest))
       @ghost val before = prefix(out, pos)
       writeBit(out, pos, bit)
-      ghostExpr {
-        assert(out.valid && prefix(out, pos + 1) ++ rest == before ++ todo)
-      }
+      ghostExpr(assert(out.valid && prefix(out, pos + 1) ++ rest == before ++ todo))
       pos + 1
     }
   }.ensuring(res => out.valid && out.size == old(out).size &&
@@ -220,8 +206,6 @@ object Extraction {
       val selector = if includeX then or(x.toList, mask.toList) else mask.toList
       lemmaTakeAtLeastSize(input.toList, BigInt(input.size))
       lemmaTakeAtLeastSize(selector, BigInt(input.size))
-      assert(pendingInput(input.toList, mask.toList, x.toList, includeX, BigInt(input.size)) ==
-        bitExtractionFunction(input.toList, selector))
     }
     writeInputFrom(input, mask, x, includeX, input.size, out, pos)
   }.ensuring(res => written(old(out), out, pos, res,

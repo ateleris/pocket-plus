@@ -7,7 +7,7 @@ import pocket.PocketImperative.Witnesses.bits
 import pocket.imperative.RunLengthEncDecMut.prefix
 import pocket.refinement1.R1Encoder
 import pocket.refinement2.Clock.{historySize, nextTime}
-import pocket.specification.{Encoder, EncoderState}
+import pocket.specification.EncoderState
 import stainless.annotation.{cCode, ghost, inlineOnce, opaque}
 import stainless.collection.{List, ListSpecs}
 import stainless.lang.{BigInt, StaticChecks, ghost => ghostExpr, old, requireWitness, unfold}
@@ -52,11 +52,7 @@ object R2Encoder {
   def computeVt(st: R2EncoderState, robustnessT: Int): Int = {
     require(0 <= robustnessT && robustnessT <= Layout.MaxR)
     requireWitness(computeVt(R2EncoderState.witness(), 0))
-    ghostExpr {
-      st.lemmaInvariant()
-      Utils.compareIntPreservedByToBigInt(robustnessT, 0)
-      Utils.compareIntPreservedByToBigInt(robustnessT, Layout.MaxR)
-    }
+    ghostExpr(st.lemmaInvariant())
     FlagHistory.compVt(st.changeHistoryZero, historySize(st.t, 15), robustnessT)
   }.ensuring(v => robustnessT <= v && v <= 15 && BigInt(v) == R1Encoder.compVt(R2EncoderState.r1View(st), BigInt(robustnessT)))
 
@@ -125,32 +121,15 @@ object R2Encoder {
     requireWitness(encodeStep(R2EncoderState.witness(), bits(8), false, true, true, 0, bits(128)))
     @ghost val before = R2EncoderState.r1View(st)
     @ghost val r = BigInt(robustnessT)
-    ghostExpr {
-      st.lemmaInvariant()
-      lemmaWidth(input, st.f)
-      Utils.compareIntPreservedByToBigInt(robustnessT, 0)
-      Utils.compareIntPreservedByToBigInt(robustnessT, Layout.MaxR)
-      Utils.compareIntPreservedByToBigInt(st.t, robustnessT)
-      Utils.compareIntPreservedByToBigInt(st.t, 0)
-      unfold(R2EncoderState.r1View(st))
-    }
+    ghostExpr(lemmaWidth(input, st.f))
     val vt = computeVt(st, robustnessT)
     val repeated = FlagHistory.repeatedMask(st.newMaskHistory, historySize(st.t, 15), newMaskFlag, vt)
-    ghostExpr {
-      assert(BigInt(vt) == R1Encoder.compVt(before, r))
-      assert(repeated == EncoderState.ptSetMoreThanOnce(before.pts, newMaskFlag, BigInt(vt) + 1))
-    }
+    ghostExpr(assert(repeated == EncoderState.ptSetMoreThanOnce(before.pts, newMaskFlag, BigInt(vt) + 1)))
     // Preview M_t and D_t without committing. Accumulating the recent changes in
     // D_t gives X_t in natural order, ready for the backwards RLE scan.
     EncoderVectors.preview(st.t > 0, st.lastInput, st.build, st.mask, input, newMaskFlag, st.yt, st.xt)
     @ghost val recent = before.dts.take(r)
     ghostExpr {
-      lemmaWidth(st.xt, st.f)
-      lemmaWidth(st.yt, st.f)
-      val mt = Encoder.updateVectors(before.f, before.t > 0, before.itMinusOne,
-        before.btMinusOne, before.mtMinusOne, input.toList, newMaskFlag)._2
-      assert(st.yt.toList == mt)
-      assert(st.xt.toList == Encoder.changeVector(before.t > 0, before.mtMinusOne, mt))
       ListSpecs.contentSubsetPreservesForall(before.dts, recent, (v: List[Boolean]) => v.size == before.f)
       PacketWriter.lemmaPacketEquivalent(input.toList, newMaskFlag, sendMaskFlag, uncompressedFlag,
         st.yt.toList, st.xt.toList, recent, BigInt(vt), before.pts)
@@ -159,7 +138,6 @@ object R2Encoder {
     ChangeHistory.includeRecent(st.changeHistory, st.historyHead, historySize(st.t, Layout.HistoryVectors), robustnessT, st.xt)
     @ghost val packet = R1Encoder.step(before, input.toList, newMaskFlag, sendMaskFlag, uncompressedFlag, r)._1
     ghostExpr {
-      lemmaWidth(st.xt, st.f)
       Utils.compareIntPreservedByToBigInt(vt, 0)
       Utils.compareIntPreservedByToBigInt(vt, 15)
       assert(PacketWriter.packet(input.toList, st.yt.toList, st.xt.toList, BigInt(vt), repeated, sendMaskFlag, uncompressedFlag) == packet)

@@ -1,6 +1,5 @@
 package pocket.refinement2
 
-import datastructure.Utils.compareIntPreservedByToBigInt
 import datastructure.arrays.BitArray
 import pocket.PocketImperative.{Layout, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
@@ -48,8 +47,6 @@ object R2DecoderState {
     st.lemmaInvariant()
     lemmaWidth(st.lastInput, st.f)
     lemmaWidth(st.mask, st.f)
-    compareIntPreservedByToBigInt(st.f, 1)
-    compareIntPreservedByToBigInt(st.f, Layout.MaxF)
     R1DecoderState(BigInt(st.f), st.lastInput.toList, st.mask.toList)
   }.ensuring(s => s.f == BigInt(st.f))
 

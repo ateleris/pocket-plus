@@ -88,31 +88,19 @@ object R2Decoder {
     @ghost val before = R2DecoderState.r1View(st)
     ghostExpr {
       st.lemmaInvariant()
-      unfold(R2DecoderState.r1View(st))
       lemmaExpected(before, st.t, packet.toList, padded)
     }
     @ghost val result = expected(before, st.t, packet.toList, padded)
     val n = PacketReader.readFields(packet, st.lastInput, st.mask, st.xt, st.sentMask, out)
     ghostExpr {
-      unfold(R2DecoderState.r1View(st))
-      assert(R2DecoderState.r1View(st) == before)
-      check(before.f == st.lastInput.toList.size)
       if n >= 0 then {
-        compareIntPreservedByToBigInt(n, 0)
         compareIntPreservedByToBigInt(n, packet.size)
-        lemmaWidth(packet, packet.size)
-        check(BigInt(n) + packet.toList.drop(BigInt(n)).size == packet.toList.size)
       }
     }
     if n < 0 || (padded && !validPadding(packet, n)) then {
       ghostExpr(check(result.isEmpty))
       Errors.ErrMalformed
     } else {
-      ghostExpr {
-        compareIntPreservedByToBigInt(st.t, 0)
-        lemmaWidth(out, st.f)
-        lemmaWidth(st.sentMask, st.f)
-      }
       @ghost val next = DecoderState(BigInt(st.t) + 1, before.f, out.toList, st.sentMask.toList)
       ghostExpr {
         val rest = packet.toList.drop(BigInt(n))

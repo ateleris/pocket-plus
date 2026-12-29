@@ -179,7 +179,6 @@ object EncoderVectors {
       ghostExpr {
         lemmaWidth(mask, mask.size)
         Utils.compareIntPreservedByToBigInt(i, mask.size)
-        Utils.compareIntPreservedByToBigInt(i, 0)
         Utils.subtractionIntPreservedByToBigInt(i, 1)
         lemmaRestoreStep(mask.toList, BigInt(i - 1))
       }

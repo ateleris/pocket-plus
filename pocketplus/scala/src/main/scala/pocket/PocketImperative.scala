@@ -2,7 +2,7 @@ package pocket
 
 import stainless.lang.{BigInt, StaticChecks, decreases, ghost => ghostExpr, old, requireWitness}
 import stainless.annotation.{cCode, ghost, inlineOnce, opaque}
-import stainless.collection.{Cons, LArray, List, Nil}
+import stainless.collection.{Cons, LArray, Nil}
 import stainless.math.Unsigned.{UInt, toUInt}
 import stainless.lang.StaticChecks.Ensuring
 import stainless.proof.check
@@ -140,12 +140,7 @@ object PocketImperative {
   def copyBits(src: BitArray, dst: BitArray): Unit = {
     StaticChecks.require(src.valid && dst.valid && src.size == dst.size)
     requireWitness(copyBits(Witnesses.bits(8), Witnesses.bits(8)))
-    ghostExpr {
-      lemmaWidth(src, src.size)
-      lemmaWidth(dst, src.size)
-      assert(src.toList.drop(0) == src.toList)
-      ListLemmas.lemmaOverwriteAll(dst.toList, src.toList)
-    }
+    ghostExpr(ListLemmas.lemmaOverwriteAll(dst.toList, src.toList))
     copyBitsFrom(dst, 0, src, 0)
   }.ensuring(_ => dst.valid && dst.size == old(dst).size && dst.toList == src.toList)
 

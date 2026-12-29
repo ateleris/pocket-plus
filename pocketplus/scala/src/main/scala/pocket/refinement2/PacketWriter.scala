@@ -112,10 +112,6 @@ object PacketWriter {
     StaticChecks.require(mask.valid && out.valid && emitted(out, pos, before))
     require(1 <= mask.size && mask.size <= Layout.MaxF)
     requireWitness(writeMask(bits(8), false, true, bits(8), Errors.ErrCapacity, List.fill(9)(false)))
-    ghostExpr {
-      lemmaWidth(mask, mask.size)
-      compareIntPreservedByToBigInt(mask.size, Layout.MaxF)
-    }
     val next = writeFlag(out, pos, !dt, ft, before)
     if dt || !ft then {
       ghostExpr(check(maskField(mask.toList, dt, ft) == optional(!dt, ft)))
@@ -154,7 +150,6 @@ object PacketWriter {
       lemmaWidth(mask, input.size)
       lemmaWidth(x, input.size)
       compareIntPreservedByToBigInt(input.size, 1)
-      compareIntPreservedByToBigInt(input.size, Layout.MaxF)
     }
     val next = writeFlag(out, pos, !dt, rt, before)
     @ghost val start = before ++ optional(!dt, rt)
@@ -323,19 +318,12 @@ object PacketWriter {
       lemmaWidth(x, input.size)
       compareIntPreservedByToBigInt(input.size, 1)
       compareIntPreservedByToBigInt(input.size, Layout.MaxF)
-      compareIntPreservedByToBigInt(vt, 0)
-      compareIntPreservedByToBigInt(vt, 15)
       RoundTripProof.lemmaIsAllZeroReverse(x.toList)
     }
     val sendE = vt != 0 && !allZeroFrom(x, 0)
     val sendY = sendE && !Extraction.zeroY(mask, x)
     val dt = !ft && !rt
-    ghostExpr {
-      assert(dt == Encoder.compDt(ft, rt))
-      assert(sendY == (sendE && !isAllZero(bitExtractionFunction(not(mask.toList).reverse, x.toList.reverse))))
-      assert(sendE == (BigInt(vt) != 0 && !isAllZero(x.toList.reverse)))
-      unfold(packet(input.toList, mask.toList, x.toList, BigInt(vt), repeated, ft, rt))
-    }
+    ghostExpr(assert(sendY == (sendE && !isAllZero(bitExtractionFunction(not(mask.toList).reverse, x.toList.reverse)))))
     @ghost val ht = header(mask.toList, x.toList, BigInt(vt), sendE, sendY, repeated, dt)
     @ghost val qt = maskField(mask.toList, dt, ft)
     @ghost val ut = payload(input.toList, mask.toList, x.toList, dt, rt, sendY && repeated)

@@ -1,6 +1,6 @@
 package pocket.refinement2
 
-import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt}
+import datastructure.Utils.compareIntPreservedByToBigInt
 import pocket.PocketImperative.Layout
 import pocket.specification.BitVectors.min
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
@@ -19,11 +19,6 @@ object Clock {
   @pure
   def nextTime(t: Int): Int = {
     require(0 <= t && t <= Layout.TSaturation)
-    ghostExpr {
-      compareIntPreservedByToBigInt(t, Layout.TSaturation)
-      compareIntPreservedByToBigInt(t, 0)
-      additionIntPreservedByToBigInt(t, 1)
-    }
     if t < Layout.TSaturation then t + 1 else t
   }.ensuring(u => 1 <= u && u <= Layout.TSaturation && BigInt(u) == min(BigInt(t) + 1, 16))
 

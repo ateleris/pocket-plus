@@ -90,7 +90,7 @@ object FlagHistory {
 
   @ghost @opaque @inlineOnce
   private def lemmaTwoFlags(seen: Boolean, flag: Boolean, rest: List[Boolean]): Unit = {
-    assert(rest.count(b => b == true) >= 0)
+    ()
   }.ensuring(_ => (Cons(seen, Cons(flag, rest)).count(b => b == true) > 1) ==
     ((seen && flag) || Cons(seen || flag, rest).count(b => b == true) > 1))
 

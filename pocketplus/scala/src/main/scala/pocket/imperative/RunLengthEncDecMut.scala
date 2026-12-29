@@ -29,7 +29,6 @@ object RunLengthEncDecMut {
   def prefix(a: BitArray, n: Int): List[Boolean] = {
     require(a.valid && 0 <= n && n <= a.size)
     datastructure.Utils.compareIntPreservedByToBigInt(n, a.size)
-    datastructure.Utils.compareIntPreservedByToBigInt(n, 0)
     a.toList.take(BigInt(n))
   }.ensuring(res => res.size == BigInt(n))
 
@@ -135,10 +134,8 @@ object RunLengthEncDecMut {
   private def lemmaCountLength(a: Int): Unit = {
     require(1 <= a && a <= Layout.MaxF)
     compareIntPreservedByToBigInt(a, 1)
-    compareIntPreservedByToBigInt(a, 33)
     if a >= 34 then {
       subtractionIntPreservedByToBigInt(a, 2)
-      assert(BigInt(countWidth(a)) == countE(BigInt(a - 2)))
     }
   }.ensuring(_ => countEncode(BigInt(a)).size ==
     (if a == 1 then BigInt(1) else if a <= 33 then BigInt(8) else 3 + BigInt(countWidth(a))))

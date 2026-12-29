@@ -112,7 +112,6 @@ object PacketReader {
     @ghost val data = packet.toList.drop(BigInt(pos))
     ghostExpr {
       lemmaWidth(base, base.size)
-      compareIntPreservedByToBigInt(base.size, 1)
       unfold(raw(data, base.toList.size))
     }
     val n = countSize(packet, pos)
@@ -121,15 +120,9 @@ object PacketReader {
       Errors.ErrMalformed
     } else {
       val count = readCountKnownSize(packet, pos, n)
-      ghostExpr {
-        compareIntPreservedByToBigInt(count, base.size)
-        lemmaRoom(packet, pos, n)
-      }
+      ghostExpr(lemmaRoom(packet, pos, n))
       val start = pos + n
-      ghostExpr {
-        check(countDecodePrefix(data)._2 == packet.toList.drop(BigInt(start)))
-        lemmaRoom(packet, start, base.size)
-      }
+      ghostExpr(lemmaRoom(packet, start, base.size))
       if count != base.size || packet.size - start < base.size then {
         ghostExpr(check(raw(data, base.toList.size).isEmpty))
         Errors.ErrMalformed
@@ -289,10 +282,7 @@ object PacketReader {
     @ghost val data = packet.toList.drop(BigInt(pos))
     ghostExpr {
       lemmaWidth(base, base.size)
-      lemmaWidth(mask, base.size)
       lemmaWidth(x, base.size)
-      compareIntPreservedByToBigInt(base.size, 1)
-      compareIntPreservedByToBigInt(base.size, Layout.MaxF)
       unfold(body(data, base.toList, mask.toList, x.toList, hasC))
       lemmaRoom(packet, pos, if hasC then 2 else 1)
     }
@@ -307,7 +297,6 @@ object PacketReader {
       val q = p + 1
       @ghost val afterH = packet.toList.drop(BigInt(q))
       ghostExpr {
-        check(packet.toList.drop(BigInt(p)) == Cons(dt, afterH))
         lemmaFlags(data, hasC, ct, dt, afterH)
         lemmaRoom(packet, q, 1)
       }
@@ -317,24 +306,12 @@ object PacketReader {
       } else {
         val ft = readFlag(packet, q, !dt)
         val start = if !dt then q + 1 else q
-        ghostExpr {
-          check(ft == (!dt && afterH.head))
-          check(packet.toList.drop(BigInt(start)) == (if dt then afterH else afterH.tail))
-        }
         val u = if ft then readSentMask(packet, start, mask) else start
         if u < 0 then {
           ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
           Errors.ErrMalformed
         } else {
-          ghostExpr {
-            lemmaWidth(mask, base.size)
-            val decodedInput = payload(packet.toList.drop(BigInt(u)), base.toList, mask.toList,
-              x.toList, dt, (dt || ft) && ct)
-            check(result == (decodedInput match {
-              case Some((it, suffix)) => Some((it, mask.toList, suffix))
-              case None() => None[(List[Boolean], List[Boolean], List[Boolean])]()
-            }))
-          }
+          ghostExpr(lemmaWidth(mask, base.size))
           val end = readPayload(packet, u, base, mask, x, dt, (dt || ft) && ct, out)
           ghostExpr(check(fields(packet, pos, end, mask, out, result)))
           end
@@ -375,11 +352,9 @@ object PacketReader {
     require(base.size == previous.size && mask.size == x.size && base.size == mask.size && out.size == base.size)
     requireWitness(readAfterV(bits(16), 0, bits(8), bits(8), bits(8), true, bits(8), bits(8)))
     ghostExpr {
-      lemmaWidth(previous, base.size)
       lemmaWidth(x, base.size)
       lemmaWidth(base, base.size)
       compareIntPreservedByToBigInt(base.size, 1)
-      compareIntPreservedByToBigInt(base.size, Layout.MaxF)
       lemmaRoom(packet, pos, 1)
       unfold(afterV(packet.toList.drop(BigInt(pos)), base.toList, previous.toList, x.toList, hasE))
     }
@@ -392,10 +367,6 @@ object PacketReader {
       @ghost val k = packet.toList.drop(BigInt(start))
       @ghost val weight = hammingWeight(x.toList.reverse)
       @ghost val n = if sendY then weight else BigInt(0)
-      ghostExpr {
-        check(k == (if hasE then data.tail else data))
-        check(sendY == (hasE && data.head))
-      }
       val end = if hasE then Insertion.readMask(packet, start, previous, x, sendY, mask, base)
       else {
         ghostExpr(lemmaTakeAtLeastSize(previous.toList, previous.toList.size))
@@ -407,14 +378,7 @@ object PacketReader {
         ghostExpr(check(k.size < n && result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
         Errors.ErrMalformed
       } else {
-        ghostExpr {
-          lemmaConsumed(packet, start, end, n)
-          if hasE then {
-            val y = if sendY then k.take(n) else List.fill(weight)(false)
-            check(mask.toList == not(bitInsertionFunction(not(previous.toList).reverse, x.toList.reverse, y)).reverse)
-          }
-          check(result == body(packet.toList.drop(BigInt(end)), base.toList, mask.toList, x.toList, start != end))
-        }
+        ghostExpr(lemmaConsumed(packet, start, end, n))
         readBody(packet, end, base, mask, x, start != end, out)
       }
     }
@@ -427,7 +391,6 @@ object PacketReader {
   private def lemmaDecodeFields(data: List[Boolean], base: List[Boolean], previous: List[Boolean]): Unit = {
     require(1 <= base.size && base.size <= MAX_F && previous.size == base.size)
     val f = base.size
-    unfold(Decoder.decodeFieldsPrefix(f, base, previous, data))
     val n = runLengthEncodingSize(data, f)
     if n != -1 then {
       val (encoded, rest) = data.splitAtIndex(n)
@@ -436,7 +399,6 @@ object PacketReader {
       if rest.size >= 4 then {
         val (v, restV) = rest.splitAtIndex(4)
         val hasE = decodeNBits(v) != 0 && !isAllZero(xt)
-        unfold(afterV(restV, base, previous, xt.reverse, hasE))
         if !hasE || restV.nonEmpty then {
           val (et, afterE) = restV.splitAtIndex(if hasE then BigInt(1) else BigInt(0))
           val k = if et == List(true) then hammingWeight(xt) else BigInt(0)
@@ -471,8 +433,6 @@ object PacketReader {
     ghostExpr {
       lemmaWidth(base, base.size)
       lemmaWidth(previous, base.size)
-      compareIntPreservedByToBigInt(base.size, 1)
-      compareIntPreservedByToBigInt(base.size, Layout.MaxF)
       lemmaDecodeFields(packet.toList, base.toList, previous.toList)
       assert(packet.toList.drop(0) == packet.toList)
     }
@@ -484,10 +444,7 @@ object PacketReader {
       ghostExpr(check(n == -1 && expected == None[(List[Boolean], List[Boolean], List[Boolean])]()))
       Errors.ErrMalformed
     } else {
-      ghostExpr {
-        check(BigInt(pos) == n)
-        lemmaRoom(packet, pos, 4)
-      }
+      ghostExpr(lemmaRoom(packet, pos, 4))
       if packet.size - pos < 4 then {
         ghostExpr(check(expected == None[(List[Boolean], List[Boolean], List[Boolean])]()))
         Errors.ErrMalformed
@@ -499,8 +456,6 @@ object PacketReader {
           check(x.toList == xt.reverse)
           RoundTripProof.lemmaIsAllZeroReverse(xt)
           compareIntPreservedByToBigInt(vt, 0)
-          check(hasE == (BigInt(vt) != 0 && !isAllZero(xt)))
-          check(expected == afterV(packet.toList.drop(BigInt(pos + 4)), base.toList, previous.toList, x.toList, hasE))
         }
         val end = readAfterV(packet, pos + 4, base, previous, x, hasE, mask, out)
         ghostExpr(check(fields(packet, 0, end, mask, out, expected) && (end == Errors.ErrMalformed || end > 0)))

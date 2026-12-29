@@ -65,13 +65,10 @@ object ChangeHistory {
     require(0 <= target && target < HistoryVectors && change.size == BigInt(f))
     require(k == (if target <= head then head - target else HistoryVectors + head - target))
     decreases(n)
-    lemmaSlotsDisjoint(target, HistoryVectors, stride, f)
     if n > 0 && k > 0 then {
       if head < target then lemmaSlotsDisjoint(head, target, stride, f)
       else lemmaSlotsDisjoint(target, head, stride, f)
-      lemmaSlotsDisjoint(head, HistoryVectors, stride, f)
       lemmaOverwritePreservesDisjointSlice(bits, BigInt(target * stride), change, BigInt(head * stride), BigInt(f))
-      subtractionIntPreservedByToBigInt(k, 1)
       lemmaPreserveRecent(bits, previous(head), stride, f, n - 1, target, k - 1, change)
     }
   }.ensuring(_ => read(overwrite(bits, BigInt(target * stride), change), head, stride, f, if n < k then n else k) ==
