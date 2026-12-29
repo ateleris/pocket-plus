@@ -7,7 +7,7 @@ import stainless.lang.StaticChecks.*
 import BitVectors.*
 
 /**
-  * Robustness of the round trip: after a loss of at most R_t packets, the decoder reconstructs the next input
+  * Robustness of the round trip: after a loss of at most V_t packets (the effective robustness level, V_t >= R_t), the decoder reconstructs the next input
   * vector and is back in sync with the encoder (bluebook 3.3.2).
   */
 object RobustnessProof {
@@ -39,8 +39,31 @@ object RobustnessProof {
     trace.size >= 1 &&
     allUndefinedExceptLast(traceWithLoss) &&
     traceWithLoss.last.get == encodedTrace.last &&
-    trace.size <= 1 + robustnessTTrace.last 
+    // From a state that comes from a decoded vector (t > 0), the loss can be as long as V_t of the last vector.
+    // From the state before the first vector (t = 0), only R_t: the decoder has no I_{-1}, and V_t counts D_0,
+    // which is zero by definition, so it does not tell that the bits of I_0 are known.
+    trace.size <= 1 + (
+      if encoderStateBefore.t > 0 then effectiveRobustnessOfLast(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+      else robustnessTTrace.last)
   }
+
+  /**
+    * V_t of the last vector of the trace: the effective robustness level (bluebook 5.3.2.2) that the encoder
+    * computes for it, from its state after the vectors before it. It is at least the R_t of that vector.
+    */
+  def effectiveRobustnessOfLast(cs: EncoderState, trace: List[List[Boolean]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): BigInt = {
+    require(trace.size == ptTrace.size && trace.size == ftTrace.size && trace.size == rtTrace.size && trace.size == robustnessTTrace.size)
+    require(Encoder.paramsTraceValid(cs.t, ftTrace, rtTrace, robustnessTTrace))
+    require(trace.forall(it => it.size == cs.f))
+    require(trace.size >= 1)
+    decreases(trace)
+    trace match {
+      case Cons(_, Nil()) => Encoder.compVt(cs, robustnessTTrace.head)
+      case Cons(it, tl) =>
+        val nextCs = Encoder.step(cs, it, ptTrace.head, ftTrace.head, rtTrace.head, robustnessTTrace.head)._2
+        effectiveRobustnessOfLast(nextCs, tl, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
+    }
+  }.ensuring(res => 0 <= res && res <= 15)
 
   inline def allUndefinedExceptLast(traceWithLoss: List[Option[List[Boolean]]]): Boolean = {
     traceWithLoss.size >= 1 &&
@@ -119,14 +142,15 @@ object RobustnessProof {
 
    /**
     * Round trip across a loss: the decoder is in sync with the encoder before the trace, every packet of the trace
-    * but the last one is lost, and the number of lost packets is at most the robustness level R_t of the last one.
+    * but the last one is lost, and the number of lost packets is at most the effective robustness level V_t of the last one
+    * (bluebook 5.3.2.2; V_t >= R_t, see effectiveRobustnessOfLast), or at most its R_t if the trace starts at t = 0
+    * (see validTraceAroundLoss).
     * Then the decoder, which decides by itself from V_t and the number of vectors it missed whether to keep what it
     * decodes (Decoder.stepWithLoss), accepts the last vector, reconstructs its input vector and is back in sync with
     * the encoder, with no vector counted as missed.
     *
     * The vectors are given alone, with nothing after them, and decoded with the yellow book rule on trailing bits
-    * (Decoder.decodePrefix). The hypothesis is on R_t: V_t >= R_t, and the acceptance of a vector after more than
-    * R_t and at most V_t missed vectors is not covered.
+    * (Decoder.decodePrefix). The bound V_t is the one that Decoder.stepWithLoss applies.
     */
   @ghost @inlineOnce @opaque
   def theoremRoundTripWithLosses(encoderStateBefore: EncoderState, trace: List[List[Boolean]], encodedTrace: List[List[Boolean]], traceWithLoss: List[Option[List[Boolean]]], ptTrace: List[Boolean], ftTrace: List[Boolean], rtTrace: List[Boolean], robustnessTTrace: List[BigInt]): Unit = {
@@ -449,6 +473,42 @@ object RobustnessProof {
     }
   }.ensuring(_ => subBits(orAll(f, l.take(k)), orAll(f, l.take(r))))
 
+  /** The OR of the first k vectors of a list that starts with at least k zero vectors is zero. */
+  @ghost @inlineOnce @opaque
+  def lemmaOrAllZeroRun(f: BigInt, l: List[List[Boolean]], k: BigInt): Unit = {
+    require(f >= 1 && 0 <= k && k <= l.takeWhile(isAllZero).size)
+    decreases(l)
+    if k == 0 then lemmaFillFalseIsAllZero(f)
+    else l match {
+      case Nil() => ()
+      case Cons(h, tl) =>
+        lemmaOrAllZeroRun(f, tl, k - 1)
+        if h.size == f then lemmaOrZeroLeft(h, orAll(f, tl.take(k - 1)))
+    }
+  }.ensuring(_ => isAllZero(orAll(f, l.take(k))))
+
+  /**
+    * lemmaSubOrAllTake beyond r: if the vectors that follow the first r ones are zero up to the k-th, the OR of the
+    * first k vectors is still inside the OR of the first r. With l the D's of the encoder, newest first, and r = R_t,
+    * the bound on k is V_t = R_t + C_t (bluebook 5.3.2.2).
+    */
+  @ghost @inlineOnce @opaque
+  def lemmaSubOrAllTakeZeroRun(f: BigInt, l: List[List[Boolean]], k: BigInt, r: BigInt): Unit = {
+    require(f >= 1 && 0 <= r && 0 <= k && k <= r + l.drop(r).takeWhile(isAllZero).size)
+    decreases(l)
+    if k <= r then lemmaSubOrAllTake(f, l, k, r)
+    else if r == 0 then {
+      lemmaOrAllZeroRun(f, l, k)
+      lemmaFillFalseIsAllZero(f)
+      lemmaSubZero(orAll(f, l.take(k)), List.fill(f)(false), orAll(f, l.take(0)))
+    } else l match {
+      case Nil() => lemmaSubRefl(orAll(f, l))
+      case Cons(h, tl) =>
+        lemmaSubOrAllTakeZeroRun(f, tl, k - 1, r - 1)
+        if h.size == f then lemmaSubOrMono(orAll(f, tl.take(k - 1)), orAll(f, tl.take(r - 1)), h)
+    }
+  }.ensuring(_ => subBits(orAll(f, l.take(k)), orAll(f, l.take(r))))
+
   @ghost @inlineOnce @opaque
   def lemmaTakeTake[T](l: List[T], n: BigInt, k: BigInt): Unit = {
     require(0 <= k && k <= n)
@@ -561,7 +621,7 @@ object RobustnessProof {
   @ghost
   def lossInvariant(cs: EncoderState, sI: List[Boolean], sM: List[Boolean], k: BigInt): Boolean = {
     cs.lemmaInvariant()
-    sI.size == cs.f && sM.size == cs.f && 0 <= k && k <= MAX_R && k <= cs.t && {
+    sI.size == cs.f && sM.size == cs.f && 0 <= k && k <= 15 && k <= cs.t && {
       val a = orAll(cs.f, cs.dts.take(k))
       equalWhereSelectIsZero(cs.mtMinusOne, sM, a) &&
       invBits(cs.itMinusOne, sI, cs.mtMinusOne, cs.btMinusOne, a, cs.pts.take(k).count(EncDecUtils.isTrue))
@@ -572,7 +632,7 @@ object RobustnessProof {
   @ghost @inlineOnce @opaque
   def lemmaLossInvariantStep(cs: EncoderState, sI: List[Boolean], sM: List[Boolean], k: BigInt, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(cs.f == it.size && 0 <= robustnessT && robustnessT <= MAX_R && (cs.t > robustnessT || (ft && rt)))
-    require(cs.t > 0 && k < MAX_R)
+    require(cs.t > 0 && k < 15)
     require(lossInvariant(cs, sI, sM, k))
     cs.lemmaInvariant()
     val f = cs.f
@@ -598,14 +658,14 @@ object RobustnessProof {
 
   /**
     * Variant of lemmaDecodeOutputVector where the decoder holds the I and M of a packet k steps back: either the packet
-    * is sent uncompressed with its mask, or the invariant holds and k is between 1 and R_t.
+    * is sent uncompressed with its mask, or the invariant holds and k is between 1 and V_t.
     */
   @ghost @inlineOnce @opaque
   def lemmaDecodeOutputVectorStale(params: EncoderState, sI: List[Boolean], sM: List[Boolean], k: BigInt, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
     require(params.f == it.size && sI.size == params.f && sM.size == params.f)
     require(0 <= robustnessT && robustnessT <= MAX_R)
     require(params.t > robustnessT || (ft && rt))
-    require((ft && rt) || (1 <= k && k <= robustnessT && lossInvariant(params, sI, sM, k)))
+    require((ft && rt) || (1 <= k && k <= Encoder.compVt(params, robustnessT) && lossInvariant(params, sI, sM, k)))
     params.lemmaInvariant()
     val st = DecoderState(params.t, params.f, sI, sM)
     val f = params.f
@@ -663,7 +723,8 @@ object RobustnessProof {
       lemmaInvBitsStep(params.itMinusOne, it, sI, params.mtMinusOne, params.btMinusOne, a, p, pt, EncoderState.build0(f))
       ListSpecs.reverseReverse(or(f, ds ++ List(dvect)))
       lemmaOrListAppend(f, ds, dvect)
-      lemmaSubOrAllTake(f, params.dts, k, robustnessT)
+      // the D's between the R_t-th and the V_t-th are zero: the last k <= V_t D's add nothing to the last R_t
+      lemmaSubOrAllTakeZeroRun(f, params.dts, k, robustnessT)
       lemmaSubOrMono(a, orAll(f, ds), dvect)
       assert(subBits(aFin, xt.reverse))
       lemmaEqualWhereSelectIsZeroWiden(mt, sM, aFin, xt.reverse)
@@ -843,10 +904,12 @@ object RobustnessProof {
     require(trace.size >= 1 && traceWithLoss.size == trace.size)
     require(traceWithLoss.init.forall(_.isEmpty))
     require(traceWithLoss.last == Some(Encoder.encodeTrace(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1.last))
-    require(0 <= k && k + trace.size - 1 <= robustnessTTrace.last)
     require(sI.size == cs.f && sM.size == cs.f)
     require(k == 0 ==> (sI == cs.itMinusOne && sM == cs.mtMinusOne))
     require(t0 == cs.t - k)
+    require(0 <= k && k + trace.size - 1 <= (
+      if t0 > 0 then effectiveRobustnessOfLast(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
+      else robustnessTTrace.last))
     require(t0 > 0 ==> lossInvariant(cs, sI, sM, k))
     // Witness: the first packet of a stream of 1-bit vectors (f_t = r_t = 1), which is not lost.
     requireWitness({
@@ -859,9 +922,9 @@ object RobustnessProof {
     })
     decreases(trace)
     cs.lemmaInvariant()
-    // k is at most the last R_t, which is at most MAX_R
+    // k is at most the V_t of the last vector, which is at most 15, or its R_t, which is at most MAX_R
     lemmaParamsTraceValidLast(cs.t, ftTrace, rtTrace, robustnessTTrace)
-    assert(k <= MAX_R)
+    assert(k <= 15)
     val st = DecoderState(cs.t, cs.f, sI, sM)
     val s = Decoder.DecoderStateWithLoss(st, k)
     val it = trace.head
@@ -882,7 +945,7 @@ object RobustnessProof {
         Decoder.theoremDecodePrefixEquivalent(st, ot, Nil[Boolean](), it, next)
         ListSpecs.rightUnitAppend(ot)
         assert(Decoder.decodePrefix(st, ot) == Some((it, next, Nil[Boolean]())))
-        // the vector announces V_t >= R_t >= k
+        // the vector announces its V_t, and k <= V_t
         lemmaReadHeaderOfOutputVector(cs, it, pt, ft, rt, r)
         assert(k <= Encoder.compVt(cs, r))
         assert(Decoder.stepWithLoss(s, Some(ot), true) == (Some[List[Boolean]](it), Decoder.DecoderStateWithLoss(next, 0)))
