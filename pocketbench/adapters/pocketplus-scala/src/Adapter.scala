@@ -64,16 +64,24 @@ object Adapter extends Codec {
       case SSome(bits) => bits
       case _ => throw HookError(s"codec error: a packet declares $declaredBits bits and $availBits arrived")
     }
+    // The bits after the output vector, up to the declared length, are ignored (yellow book).
     state.state match {
       // A packet with f_t = r_t = 1 carries F, the whole mask and the whole input: it does not need a state.
       case None =>
         EntryPoints.decodeDiscoverF(bits) match {
-          case SSome((it, next)) if state.f == 0 || next.f == state.f => decoded(state, it, next)
-          case _ => Decoded.Failed
+          case SSome((it, next, _)) if state.f == 0 || next.f == state.f => decoded(state, it, next)
+          case _ =>
+            // A packet cut inside I_t is rejected, but it gives F when F is not known yet.
+            if (state.f == 0)
+              EntryPoints.inputVectorLengthOfTruncated(bits) match {
+                case SSome(f) => state.f = f.toLong
+                case _ =>
+              }
+            Decoded.Failed
         }
       case Some(st) =>
-        Decoder.step(st, bits) match {
-          case (SSome(it), next) => decoded(state, it, next)
+        Decoder.decodePrefix(st, bits) match {
+          case SSome((it, next, _)) => decoded(state, it, next)
           case _ =>
             loseSynchronization(state)
             Decoded.Failed

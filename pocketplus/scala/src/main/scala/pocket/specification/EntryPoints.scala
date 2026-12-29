@@ -130,26 +130,40 @@ object EntryPoints {
   // ------------------------------------- DECODING WITHOUT KNOWING F -------------------------------------
 
   /**
-    * TRUSTED (no specification is proven on it). Decodes a first output vector without knowing F: reads F from
-    * the vector (readInputVectorLength), creates a decoder state for this F and decodes the vector with Decoder.step.
+    * TRUSTED (no specification is proven on it). Decodes an output vector without knowing F: reads F from the
+    * vector (readInputVectorLength), creates a decoder state for this F and decodes the vector with
+    * Decoder.decodePrefix. As decodePrefix, it accepts bits after the output vector and returns them: the yellow
+    * book asks to ignore what follows the bits needed to decode a packet.
     *
     * Only an output vector with f_t = 1 and r_t = 1 is accepted, since it carries F, the whole mask M_t and the
     * whole input I_t: the result does not depend on the made-up content of the created state (I_{t-1} and
     * M_{t-1} all zero). The created state has t = 0 whatever the real time step of the vector is; the decoder
     * does not read t.
     *
-    * @param ot the whole output vector o_t, as for Decoder.step
-    * @return (I_t, state for the next step), or None if o_t does not give F or does not decode
+    * @param bits the output vector o_t, followed by any bits
+    * @return (I_t, state for the next step, bits after o_t), or None if o_t does not give F or does not decode
     */
-  def decodeDiscoverF(ot: List[Boolean]): Option[(List[Boolean], DecoderState)] = {
-    readInputVectorLength(ot) match {
-      case Some((f, true)) =>
-        Decoder.step(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), ot) match {
-          case (Some(it), nextSt) => Some((it, nextSt))
-          case _ => None()
-        }
+  def decodeDiscoverF(bits: List[Boolean]): Option[(List[Boolean], DecoderState, List[Boolean])] = {
+    readInputVectorLength(bits) match {
+      case Some((f, true, _)) =>
+        Decoder.decodePrefix(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), bits)
       case _ => None()
-    }: Option[(List[Boolean], DecoderState)]
+    }: Option[(List[Boolean], DecoderState, List[Boolean])]
+  }
+
+  /**
+    * TRUSTED (no specification is proven on it). F as given by an output vector that cannot be decoded because
+    * it is cut inside I_t: it has r_t = 1 and COUNT(F), and fewer than F bits after it. The yellow book asks to
+    * take this F into account when F is not known yet, although the vector itself is rejected.
+    *
+    * @param bits the bits received for an output vector
+    * @return F, or None if the vector does not give F or is not cut inside I_t (then decodeDiscoverF applies)
+    */
+  def inputVectorLengthOfTruncated(bits: List[Boolean]): Option[BigInt] = {
+    readInputVectorLength(bits) match {
+      case Some((f, _, afterCount)) if afterCount.size < f => Some(f)
+      case _ => None()
+    }: Option[BigInt]
   }
 
   /**
@@ -159,13 +173,14 @@ object EntryPoints {
     * RLE(<X_t>), and the mask of q_t is again an RLE.
     *
     * @param ot an output vector o_t, possibly followed by other bits
-    * @return (F, f_t), or None if o_t has r_t = 0 (then d_t = 1, or the flag of u_t is 0) or is not well formed
-    *         up to COUNT(F)
+    * @return (F, f_t, bits after COUNT(F)), or None if o_t has r_t = 0 (then d_t = 1, or the flag of u_t is 0),
+    *         is not well formed up to COUNT(F), or has an RLE (of <X_t> or of the mask) that encodes a vector
+    *         of more than F bits
     */
-  def readInputVectorLength(ot: List[Boolean]): Option[(BigInt, Boolean)] = {
+  def readInputVectorLength(ot: List[Boolean]): Option[(BigInt, Boolean, List[Boolean])] = {
     skipRunLengthEncodedBlock(ot) match {
       case None() => None()
-      case Some((xtOnes, afterXt)) =>
+      case Some((xtOnes, xtSpan, afterXt)) =>
         if afterXt.size < 4 then None()
         else {
           val (vtBits, afterVt) = afterXt.splitAtIndex(4)
@@ -180,20 +195,23 @@ object EntryPoints {
             // u_t has no COUNT(F).
             afterEt.drop(ktCtSize) match {
               case Cons(false, Cons(ft, afterFt)) =>
-                val afterQt: Option[List[Boolean]] =
+                // (size of the vector that the RLE of the mask encodes, bits after q_t)
+                val afterQt: Option[(BigInt, List[Boolean])] =
                   if ft then
                     skipRunLengthEncodedBlock(afterFt) match {
-                      case Some((_, rest)) => Some(rest)
+                      case Some((_, maskSpan, rest)) => Some((maskSpan, rest))
                       case None() => None()
                     }
-                  else Some(afterFt)
+                  else Some((BigInt(0), afterFt))
                 afterQt match {
-                  case Some(Cons(true, countAndRest)) if !countAndRest.isEmpty => // r_t = 1
+                  case Some((maskSpan, Cons(true, countAndRest))) if !countAndRest.isEmpty => // r_t = 1
                     // countDecodePrefix decodes the bits that are there: check first that none is missing
                     if RunLengthEncDec.countDecodeSize(countAndRest) > countAndRest.size then None()
                     else {
-                      val (count, _) = RunLengthEncDec.countDecodePrefix(countAndRest)
-                      if 1 <= count && count <= RunLengthEncDec.MAX_F then Some((count, ft)) else None()
+                      val (count, afterCount) = RunLengthEncDec.countDecodePrefix(countAndRest)
+                      if 1 <= count && count <= RunLengthEncDec.MAX_F && xtSpan <= count && maskSpan <= count then
+                        Some((count, ft, afterCount))
+                      else None()
                     }
                   case _ => None()
                 }
@@ -208,20 +226,21 @@ object EntryPoints {
     * TRUSTED (no specification is proven on it). Skips an RLE code (bluebook section 5.2.3) without knowing
     * the size of the vector it encodes: COUNT codes up to the terminator '10'.
     *
-    * @return (number of COUNT codes, which is the number of ones of the encoded vector; bits after the
+    * @return (number of COUNT codes, which is the number of ones of the encoded vector; sum of the counts,
+    *         which is the position of its last one, so the smallest size the vector can have; bits after the
     *         terminator), or None if a COUNT code is invalid or the terminator is missing
     */
-  def skipRunLengthEncodedBlock(l: List[Boolean]): Option[(BigInt, List[Boolean])] = {
+  def skipRunLengthEncodedBlock(l: List[Boolean]): Option[(BigInt, BigInt, List[Boolean])] = {
     decreases(l.size)
     l match {
       case Nil() => None()
-      case Cons(true, Cons(false, rest)) => Some((BigInt(0), rest))
+      case Cons(true, Cons(false, rest)) => Some((BigInt(0), BigInt(0), rest))
       case _ =>
         val (count, rest) = RunLengthEncDec.countDecodePrefix(l)
         if count <= 0 then None()
         else
           skipRunLengthEncodedBlock(rest) match {
-            case Some((ones, afterTerminator)) => Some((ones + 1, afterTerminator))
+            case Some((ones, span, afterTerminator)) => Some((ones + 1, span + count, afterTerminator))
             case None() => None()
           }
     }
