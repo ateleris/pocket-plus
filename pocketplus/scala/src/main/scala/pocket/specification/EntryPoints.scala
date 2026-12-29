@@ -22,7 +22,7 @@ object EntryPoints {
   // ------------------------------------- MAIN ENTRY POINTS -------------------------------------
   // A caller uses two functions, one per direction:
   //  - encode: checks the input vector and the parameters of the step, then calls the verified Encoder.step;
-  //  - decode: finds F if needed, then calls the verified StreamDecoder.decodeInStream, which decodes with
+  //  - decode: finds F if needed, then calls the verified Decoder.stepWithLoss, which decodes with
   //    Decoder.decodePacket (Decoder.step on an output vector followed by its padding) and decides whether to
   //    keep the result after lost packets. A flag switches to the rule of the yellow book test vectors, which
   //    ignore any bits after the output vector.
@@ -57,10 +57,10 @@ object EntryPoints {
   }
 
   /**
-    * TRUSTED. What the decoder entry point keeps between two packets: the state of the verified stream decoder
-    * (StreamDecoder.StreamDecoderState), or None while F is not known.
+    * TRUSTED. What the decoder entry point keeps between two packets: the decoder state for a stream with
+    * (Decoder.DecoderStateWithLoss), or None while F is not known.
     */
-  case class DecoderEntryState(st: Option[StreamDecoder.StreamDecoderState]) {
+  case class DecoderEntryState(st: Option[Decoder.DecoderStateWithLoss]) {
     /** F, or None while it is not known. */
     def f: Option[BigInt] = st match {
       case Some(s) => Some(s.st.f)
@@ -74,32 +74,32 @@ object EntryPoints {
     */
   def initialDecoderEntryState(f: Option[BigInt]): Option[DecoderEntryState] = {
     f match {
-      case None() => Some(DecoderEntryState(None[StreamDecoder.StreamDecoderState]()))
+      case None() => Some(DecoderEntryState(None[Decoder.DecoderStateWithLoss]()))
       case Some(fv) =>
         if 1 <= fv && fv <= RunLengthEncDec.MAX_F then Some(DecoderEntryState(Some(notSynchronised(fv))))
         else None()
     }
   }
 
-  /** TRUSTED. A stream decoder state for vectors of F bits that is not synchronised: I_{t-1} and M_{t-1} are
+  /** TRUSTED. A decoder state for a stream of vectors of F bits that is not synchronised: I_{t-1} and M_{t-1} are
     * made up (all zero), and no vector is covered by the robustness of the next ones. */
-  def notSynchronised(f: BigInt): StreamDecoder.StreamDecoderState = {
+  def notSynchronised(f: BigInt): Decoder.DecoderStateWithLoss = {
     require(1 <= f && f <= RunLengthEncDec.MAX_F)
-    StreamDecoder.StreamDecoderState(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), StreamDecoder.NOT_SYNCHRONISED)
+    Decoder.DecoderStateWithLoss(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), Decoder.NOT_SYNCHRONISED)
   }
 
   /** TRUSTED (no specification is proven on it). The state after a packet that was lost: it counts as missed. */
   def afterLostPacket(s: DecoderEntryState): DecoderEntryState = s.st match {
-    case Some(st) => DecoderEntryState(Some(StreamDecoder.afterMissedVector(st)))
+    case Some(st) => DecoderEntryState(Some(Decoder.stepWithLoss(st, None[List[Boolean]](), false)._2))
     case None() => s
   }
 
   /**
     * MAIN ENTRY POINT OF THE DECODER. TRUSTED (no specification is proven on it). Decodes the next packet of a
     * stream.
-    *  - F known: the packet is decoded by the verified StreamDecoder.decodeInStream, which decodes it from the
+    *  - F known: the packet is decoded by the verified Decoder.stepWithLoss, which decodes it from the
     *    state of the last accepted packet and keeps the result when r_t = 1 or when at most V_t packets were
-    *    missed since the state was right (theoremStreamRoundTripWithLosses).
+    *    missed since the state was right (RobustnessProof.theoremRoundTripWithLosses).
     *  - F not known: a packet with r_t = 1 gives it (readInputVectorLength). The packet is then decoded in the
     *    same way from a state that is not synchronised. If it does not decode, F stays unknown, except when the
     *    packet is cut inside I_t, with fewer than F bits after COUNT(F): its F is kept although the packet is
@@ -109,7 +109,7 @@ object EntryPoints {
     *    not known before)").
     *
     * What may follow the output vector o_t in `bits` depends on `yellowBookTrailingBits` (see
-    * StreamDecoder.decodeVector):
+    * Decoder.decodeVector):
     *  - false, the rule for a transport layer: `bits` is the packet as delivered, in whole bytes, and o_t is
     *    followed by its padding only, 0 to 7 bits, all zero (Decoder.decodePacket). Anything else is rejected.
     *  - true, the rule of the yellow book test vectors (CCSDS 124.0-Y-1, section 3.3): any bits may follow o_t
@@ -124,12 +124,12 @@ object EntryPoints {
   def decode(s: DecoderEntryState, bits: List[Boolean], yellowBookTrailingBits: Boolean): (Option[List[Boolean]], DecoderEntryState) = {
     s.st match {
       case Some(st) =>
-        val (decoded, next) = StreamDecoder.decodeInStream(st, Some(bits), yellowBookTrailingBits)
+        val (decoded, next) = Decoder.stepWithLoss(st, Some(bits), yellowBookTrailingBits)
         (decoded, DecoderEntryState(Some(next)))
       case None() =>
         readInputVectorLength(bits) match {
           case Some((f, _, afterCount)) if 1 <= f && f <= RunLengthEncDec.MAX_F =>
-            val (decoded, next) = StreamDecoder.decodeInStream(notSynchronised(f), Some(bits), yellowBookTrailingBits)
+            val (decoded, next) = Decoder.stepWithLoss(notSynchronised(f), Some(bits), yellowBookTrailingBits)
             if decoded.isDefined || afterCount.size < f then (decoded, DecoderEntryState(Some(next)))
             else (None[List[Boolean]](), s)
           case _ => (None[List[Boolean]](), s)
