@@ -18,8 +18,8 @@ object Adapter extends Codec {
       "validation, not timing; packets up to 65535 bits; input that fails EncoderState.paramsInvariant " +
       "(F in 1..65535) or Encoder.paramsTraceValid (R <= 7, f_t = r_t = 1 while t <= R_t) is not " +
       "representable; the initial mask and input fields must have zero padding; " +
-      "packets report failed until one with f_t = r_t = 1, at the start and after a lost or rejected " +
-      "packet, whatever the robustness level"
+      "after lost or rejected packets, a packet with r_t = 0 is decoded only if at most V_t packets were " +
+      "missed; a full mask is not checked against the mask rebuilt from h_t"
 
   private def inputField(bytes: Array[Byte], f: Long): SList[Boolean] =
     EntryPoints.readField(bytes, f) match {

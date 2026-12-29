@@ -94,9 +94,46 @@ object StreamDecoder {
       if s.missed < NOT_SYNCHRONISED then s.missed + 1 else NOT_SYNCHRONISED)
 
   /**
+    * Decodes one output vector from a state with Decoder.decodePacket or Decoder.decodePrefix, under one of two
+    * rules on the bits that follow the output vector o_t.
+    *
+    * Strict rule (yellowBookTrailingBits = false): Decoder.decodePacket. `bits` must be whole bytes, and o_t must
+    * be followed by its padding only: 0 to 7 bits, all zero. This is how a compressed packet is padded
+    * (CCSDS 124.0-Y-1, draft yellow book, March 2022, section 3.2: "At most 7 padding bits are added per
+    * compressed packet, all of which are defined to be zero").
+    *
+    * Yellow book rule (yellowBookTrailingBits = true): Decoder.decodePrefix, and the bits after o_t are ignored,
+    * whatever their number and value. The decoder test vectors of the yellow book need it (CCSDS 124.0-Y-1,
+    * section 3.3, test case 2):
+    *  - "If the Received Packet Length field is larger than the number of bits needed for decompressing a packet,
+    *    the remainder of the Compressed Packet Bitstream is to be ignored and decoding should resume normally at
+    *    the next byte."
+    *  - of the padding that completes the last byte of a received packet: "The value of these padding bits must
+    *    be ignored."
+    * These are considerations made "in addition to the normative specification" to produce the test vectors, not
+    * rules of the blue book. With this rule a corrupted packet that happens to decode as a shorter output vector
+    * is accepted, so it should be turned on to run these test vectors only.
+    *
+    * @return (I_t, state for the next step), or None if the vector does not decode under the chosen rule
+    */
+  def decodeVector(st: DecoderState, bits: List[Boolean], yellowBookTrailingBits: Boolean): Option[(List[Boolean], DecoderState)] = {
+    if yellowBookTrailingBits then
+      Decoder.decodePrefix(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else if EncDecUtils.isByteAligned(bits) then
+      Decoder.decodePacket(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else None()
+  }
+
+  /**
     * Decodes the next output vector of a stream, from a state that may have missed vectors. A lost vector is
-    * None. A received vector is decoded with Decoder.decodePrefix from the state of the last accepted vector (the
-    * bits after the vector are ignored), and the result is kept when it is guaranteed:
+    * None. A received vector is decoded with decodeVector from the state of the last accepted vector, and the
+    * result is kept when it is guaranteed:
     *  - r_t = 1: I_t is in the vector in full, whatever the state;
     *  - r_t = 0: the vectors missed are at most V_t.
     * Otherwise the vector is rejected and counts as missed.
@@ -105,14 +142,15 @@ object StreamDecoder {
     * more than V_t missed vectors without the mask (f_t = 0, and X_t not all ones with V_t > 0): it is accepted
     * and still counts as missed for the next ones (green book 3.3.4.2 d)).
     *
+    * @param yellowBookTrailingBits the rule on the bits that follow the output vector, see decodeVector
     * @return (I_t if the vector is accepted, state for the next vector)
     */
-  def decodeInStream(s: StreamDecoderState, bitsOpt: Option[List[Boolean]]): (Option[List[Boolean]], StreamDecoderState) = {
+  def decodeInStream(s: StreamDecoderState, bitsOpt: Option[List[Boolean]], yellowBookTrailingBits: Boolean): (Option[List[Boolean]], StreamDecoderState) = {
     bitsOpt match {
       case None() => (None[List[Boolean]](), afterMissedVector(s))
       case Some(bits) =>
-        (Decoder.decodePrefix(s.st, bits), readHeader(s.st.f, bits)) match {
-          case (Some((it, nextSt, _)), Some(header)) =>
+        (decodeVector(s.st, bits, yellowBookTrailingBits), readHeader(s.st.f, bits)) match {
+          case (Some((it, nextSt)), Some(header)) =>
             val withinRobustness: Boolean = s.missed <= header.vt
             if header.rt || withinRobustness then {
               val maskIsRight: Boolean =
@@ -126,13 +164,13 @@ object StreamDecoder {
   }
 
   /** Decodes the vectors of a stream one after the other with decodeInStream, threading the state. */
-  def decodeTraceInStream(s: StreamDecoderState, packets: List[Option[List[Boolean]]]): (List[Option[List[Boolean]]], StreamDecoderState) = {
+  def decodeTraceInStream(s: StreamDecoderState, packets: List[Option[List[Boolean]]], yellowBookTrailingBits: Boolean): (List[Option[List[Boolean]]], StreamDecoderState) = {
     decreases(packets)
     packets match {
       case Nil() => (List[Option[List[Boolean]]](), s)
       case Cons(ot, tail) =>
-        val (decoded, next) = decodeInStream(s, ot)
-        val (restDecoded, last) = decodeTraceInStream(next, tail)
+        val (decoded, next) = decodeInStream(s, ot, yellowBookTrailingBits)
+        val (restDecoded, last) = decodeTraceInStream(next, tail, yellowBookTrailingBits)
         (Cons(decoded, restDecoded), last)
     }
   }.ensuring(res => res._1.size == packets.size)
@@ -318,15 +356,15 @@ object StreamDecoder {
         // the vector announces V_t >= R_t >= k
         lemmaReadHeaderOfOutputVector(cs, it, pt, ft, rt, r)
         assert(k <= Encoder.compVt(cs, r))
-        assert(decodeInStream(s, Some(ot)) == (Some[List[Boolean]](it), StreamDecoderState(next, 0)))
+        assert(decodeInStream(s, Some(ot), true) == (Some[List[Boolean]](it), StreamDecoderState(next, 0)))
       case Cons(_, tl) =>
         if t0 > 0 then RobustnessProof.lemmaLossInvariantStep(cs, sI, sM, k, it, pt, ft, rt, r)
-        assert(decodeInStream(s, None[List[Boolean]]()) == (None[List[Boolean]](), StreamDecoderState(DecoderState(cs2.t, cs2.f, sI, sM), k + 1)))
+        assert(decodeInStream(s, None[List[Boolean]](), true) == (None[List[Boolean]](), StreamDecoderState(DecoderState(cs2.t, cs2.f, sI, sM), k + 1)))
         lemmaStreamRoundTripAfterLosses(cs2, sI, sM, k + 1, t0, tl, traceWithLoss.tail, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
     }
   }.ensuring(_ => {
     val (_, finalCs) = Encoder.encodeTrace(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, last) = decodeTraceInStream(StreamDecoderState(DecoderState(cs.t, cs.f, sI, sM), k), traceWithLoss)
+    val (decoded, last) = decodeTraceInStream(StreamDecoderState(DecoderState(cs.t, cs.f, sI, sM), k), traceWithLoss, true)
     decoded.init.forall(_.isEmpty) && decoded.last == Some(trace.last) && last == StreamDecoderState(DecoderState.decoderView(finalCs), 0)
   })
 
@@ -335,6 +373,9 @@ object StreamDecoder {
     * vector of the trace but the last one is lost, and the number of lost vectors is at most the robustness level
     * R_t of the last one. Then decodeInStream accepts the last vector, returns its input vector, and is back in
     * sync with the encoder with no vector counted as missed.
+    *
+    * The vectors are given alone, with nothing after them, and decoded with the yellow book rule on trailing
+    * bits (Decoder.decodePrefix); the strict rule, on vectors with their padding, has no theorem yet.
     *
     * It is RobustnessProof.theoremRoundTripWithLosses for the decoder that decides by itself, from V_t and the
     * number of vectors it missed, whether to keep what it decodes. The hypothesis is on R_t, as in that theorem:
@@ -368,7 +409,7 @@ object StreamDecoder {
     lemmaStreamRoundTripAfterLosses(cs, cs.itMinusOne, cs.mtMinusOne, 0, cs.t, trace, traceWithLoss, ptTrace, ftTrace, rtTrace, robustnessTTrace)
   }.ensuring(_ => {
     val (_, finalCs) = Encoder.encodeTrace(encoderStateBefore, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
-    val (decoded, last) = decodeTraceInStream(StreamDecoderState(DecoderState.decoderView(encoderStateBefore), 0), traceWithLoss)
+    val (decoded, last) = decodeTraceInStream(StreamDecoderState(DecoderState.decoderView(encoderStateBefore), 0), traceWithLoss, true)
     decoded.size == trace.size &&
     decoded.init.forall(_.isEmpty) &&
     decoded.last == Some(trace.last) &&
