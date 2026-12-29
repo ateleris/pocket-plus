@@ -152,6 +152,7 @@ class Decompressor:
     def __init__(self, n: int):
         self.n = n
         self._nb = bytes_per_vector(n)
+        self._cap = output_capacity_bits(n)
         self._h = _lib.pp_decompressor_create(n)
         if not self._h:
             raise ValueError(f"pp_decompressor_create failed for n={n}")
@@ -159,18 +160,24 @@ class Decompressor:
     def decompress(self, packet: bytes, packet_bits: int):
         """Decodes the output vector at the front of the first packet_bits bits of packet (packed
         MSB first). Returns (reconstructed_bits, bits_consumed)."""
-        return self._decode(_lib.pp_decompress, packet, packet_bits)
+        return self._decode(packet, packet_bits, padded=False)
 
     def decompress_packet(self, packet: bytes):
         """Decode one byte-delimited packet and check its zero padding before updating state.
 
         Returns (reconstructed_bits, bits_consumed), excluding the padding.
         """
-        return self._decode(_lib.pp_decompress_packet, packet, 8 * len(packet))
+        return self._decode(packet, 8 * len(packet), padded=True)
 
-    def _decode(self, decode, packet: bytes, packet_bits: int):
+    def _decode(self, packet: bytes, packet_bits: int, *, padded: bool):
         if not 0 <= packet_bits <= min(8 * len(packet), 2**31 - 1):
             raise ValueError("packet_bits out of range")
+        if padded:
+            # The decoder must see the entire packet to reject excess padding.
+            decode = _lib.pp_decompress_packet
+        else:
+            decode = _lib.pp_decompress
+            packet_bits = min(packet_bits, self._cap)
         nbytes = (packet_bits + 7) // 8
         out = (c_uint8 * self._nb)()
         used = int(decode(self._h, _buf(packet[:nbytes]), packet_bits, out))
