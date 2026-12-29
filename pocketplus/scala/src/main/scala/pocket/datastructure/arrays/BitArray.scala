@@ -297,8 +297,7 @@ object BitArray {
     Utils.compareBigIntPreservedByToInt(j % WordBits, i % WordBits)
     assert((j == i) == (j / WordBits == i / WordBits && j % WordBits == i % WordBits))
   }.ensuring(_ =>
-    ((words.updated(i / WordBits, newWord)(j / WordBits) & (Msb >>> (j % WordBits).toInt.toUInt)) != 0.toUInt) ==
-      (if (j == i) v else (words(j / WordBits) & (Msb >>> (j % WordBits).toInt.toUInt)) != 0.toUInt)
+    bitAt(words.updated(i / WordBits, newWord), j) == (if (j == i) v else bitAt(words, j))
   )
 
   /** Setting bit i of the words to v in the word holding it, i.e., replacing that word by newWord, updates the bits at i only. */
@@ -312,22 +311,6 @@ object BitArray {
       lemmaBitIndexInBounds(from, words.size)
       lemmaUpdatedBit(words, i, v, newWord, from)
       lemmaBitsFromUpdated(words, from + 1, _size, i, v, newWord)
-      val newWords = words.updated(i / WordBits, newWord)
-      val h = bitAt(words, from)
-      val t = bitsFrom(words, from + 1, _size)
-      val newT = bitsFrom(newWords, from + 1, _size)
-      assert(bitAt(newWords, from) == (if (from == i) v else h))
-      assert(bitsFrom(words, from, _size) == Cons(h, t))
-      assert(bitsFrom(newWords, from, _size) == Cons(bitAt(newWords, from), newT))
-      if (from < i) {
-        assert(newT == t.updated(i - from - 1, v))
-        assert(Cons(h, t).updated(i - from, v) == Cons(h, t.updated(i - from - 1, v)))
-      } else if (from == i) {
-        assert(newT == t)
-        assert(Cons(h, t).updated(i - from, v) == Cons(v, t))
-      } else {
-        assert(newT == t)
-      }
     }
   }.ensuring(_ =>
     bitsFrom(words.updated(i / WordBits, newWord), from, _size) ==
