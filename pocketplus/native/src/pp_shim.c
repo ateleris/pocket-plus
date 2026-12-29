@@ -185,6 +185,10 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     return d;
 }
 
+PP_API void pp_packet_lost(PPDecompressor* d) {
+    if (d) packetLost(&d->st);
+}
+
 static int32_t decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                           uint8_t* out, bool padded) {
     if (!d || !packet || !out) return PP_ERR_ARGUMENT;

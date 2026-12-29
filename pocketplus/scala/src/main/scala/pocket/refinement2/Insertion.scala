@@ -29,7 +29,7 @@ object Insertion {
   }.ensuring(_ => hammingWeight(xs ++ List(b)) == hammingWeight(xs) + (if b then BigInt(1) else BigInt(0)))
 
   @ghost @opaque @inlineOnce
-  private def lemmaWeightReverse(xs: List[Boolean]): Unit = {
+  def lemmaWeightReverse(xs: List[Boolean]): Unit = {
     decreases(xs)
     xs match {
       case Cons(h, tl) =>

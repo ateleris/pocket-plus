@@ -196,8 +196,8 @@ For example, after nine steps, the ring holds D₈ through D₂. With Rₜ = 7,
 the scan starts at bit 7, which records whether D₁ was zero. If D₁ was nonzero,
 Vₜ = 7. Otherwise the scan also counts D₀, which is always zero, giving Vₜ = 9.
 
-`R2DecoderState.r1View` reads only `f`, `lastInput` and `mask`. Neither R2 view reads
-scratch buffers, padding bits or the decoder's loss counters.
+`R2DecoderState.r1View` is an `R1DecoderStateWithLoss`. It reads `f`, `lastInput`, `mask`
+and `missed`. Neither R2 view reads scratch space, padding bits or the decoder's clock.
 
 [`R2Encoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Encoder.scala) and
 [`R2Decoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Decoder.scala)
@@ -207,9 +207,9 @@ equates the new view with the state returned by `R1Encoder.step` on the old view
 `advanceDecoder` commits an already reconstructed input and mask. Its postcondition
 gives the R1 state constructed on successful decoding.
 
-The decoder starts with a zero mask. If M₀ is nonzero, the two initial views differ.
-The first packet carries the full mask and input. Reusing the R1 round-trip theorem
-from this initialization will require showing synchronization after that packet.
+The decoder starts with a zero mask and `missed` at its maximum, so it is not synchronised.
+If M₀ is nonzero, the masks of the two initial views differ. The first packet received
+carries the full mask and the raw input, and synchronises the decoder.
 
 ### Encoding a packet
 
@@ -241,14 +241,30 @@ until all checks pass.
 | `decodeStep` | `Decoder.decodePrefix` | Any remaining bits |
 | `decodePacket` | `Decoder.decodePacket` | Zero to seven zero bits in a byte-aligned packet |
 
-Both postconditions are [`R2DecoderProof.agrees`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderProof.scala),
-which compares the call with the specification in the table. On success, both calls
-return the number of bits consumed. Dropping that many bits from the packet gives
-the suffix returned by the specification. The first F output bits are the
-reconstructed input, and `R2DecoderState.r1View` of the new state equals
-`R1DecoderState.compact` of the specification's next state. The R2 clock advances
-up to its saturation value. On `ErrMalformed` the view and clock are unchanged.
-The packet and the two loss counters are preserved in either case.
+Both postconditions are [`R2DecoderProof.agrees`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderProof.scala).
+It compares the call with the specification in the table, which decides whether the bits
+form a packet, and with `R1Decoder.stepWithLoss`, which decides whether to accept it.
+
+| Result | Meaning | Decoder after the call |
+| --- | --- | --- |
+| `n > 0` | `stepWithLoss` accepts the packet. `n` is its length in bits, `out` holds the input vector. | The next state of `stepWithLoss`, and the clock advances |
+| `ErrMalformed` | The specification rejects the bits. | Unchanged |
+| `ErrNotGuaranteed` | The bits form a packet, but `R1Decoder.missedAfter` rejects it. | Unchanged |
+
+Dropping `n` bits from the packet gives the suffix returned by the specification.
+The packet is preserved in every case.
+
+### Lost packets in the second refinement
+
+`R2Decoder.packetLost` is `stepWithLoss` on a lost packet. An application calls it once for
+each packet that does not arrive, or that it gives up after an error. A rejection followed
+by `packetLost` gives the state that `stepWithLoss` returns on a rejection.
+
+The rule needs more of the packet than Iₜ and Mₜ: Vₜ, fₜ, rₜ, and whether the mask given
+by hₜ is compatible with the full mask of qₜ. `readFields` leaves these in a
+[`PacketHeader`](../pocketplus/scala/src/main/scala/pocket/refinement2/PacketHeader.scala). `PacketHeader.describes`
+relates it to `Decoder.readHeader`. No extra buffer is needed: `out` is free until uₜ is
+read, so it holds the mask of qₜ while `compareMasks` compares it with the one from hₜ.
 
 ## Running the verification and the tests
 

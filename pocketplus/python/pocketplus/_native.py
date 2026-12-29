@@ -19,6 +19,7 @@ ERR_CAPACITY = -1
 ERR_MALFORMED = -2
 ERR_ARGUMENT = -3
 ERR_MEMORY = -4
+ERR_NOT_GUARANTEED = -5
 
 
 if sys.platform == "win32":
@@ -68,6 +69,8 @@ def _load():
     lib.pp_decompressor_create.restype = c_void_p
     lib.pp_decompressor_free.argtypes = [c_void_p]
     lib.pp_decompressor_free.restype = None
+    lib.pp_packet_lost.argtypes = [c_void_p]
+    lib.pp_packet_lost.restype = None
     lib.pp_decompress.argtypes = [c_void_p, _BYTE_P, c_int32, _BYTE_P]
     lib.pp_decompress.restype = c_int32
     lib.pp_decompress_packet.argtypes = lib.pp_decompress.argtypes
@@ -168,6 +171,11 @@ class Decompressor:
         Returns (reconstructed_bits, bits_consumed), excluding the padding.
         """
         return self._decode(packet, 8 * len(packet), padded=True)
+
+    def packet_lost(self):
+        """Counts the packet of this time step as lost, or as given up after an error. Without this
+        call the next vectors can be wrong."""
+        _lib.pp_packet_lost(self._h)
 
     def _decode(self, packet: bytes, packet_bits: int, *, padded: bool):
         if not 0 <= packet_bits <= min(8 * len(packet), 2**31 - 1):

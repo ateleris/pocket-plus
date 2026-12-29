@@ -148,16 +148,25 @@ static R2DecoderState any_decoder_state(void) {
     st.t = Frama_C_interval(0, T_SATURATION);
     st.lastInput = any_bits(dec_last_input, F_WORDS, PP_EVA_F);
     st.mask = any_bits(dec_mask, F_WORDS, PP_EVA_F);
-    st.unknownMasks = Frama_C_interval(0, LOSS_SATURATION);
-    st.unknownInputs = Frama_C_interval(0, LOSS_SATURATION);
+    st.missed = Frama_C_interval(0, LOSS_SATURATION);
     st.xt = any_bits(dec_xt, F_WORDS, PP_EVA_F);
     st.sentMask = any_bits(dec_sent_mask, F_WORDS, PP_EVA_F);
+    st.header.vt = Frama_C_interval(0, 15); /* scratch: every step writes it before reading it */
+    st.header.ft = any_bool();
+    st.header.rt = any_bool();
+    st.header.maskAgrees = any_bool();
+    st.header.changesAgree = any_bool();
     return st;
 }
 
 static void check_decoder_init(void) {
     R2DecoderState st = any_decoder_state();
     decoderInit(&st);
+}
+
+static void check_packet_lost(void) {
+    R2DecoderState st = any_decoder_state();
+    packetLost(&st);
 }
 
 /* One step from any state, on any packet of packet_size bits: the decoder has no precondition on
@@ -183,6 +192,7 @@ void eva_main(void) {
     check_layout();
     check_encoder_init();
     check_decoder_init();
+    check_packet_lost();
     check_encoder_update();
     /*@ loop unroll 7; */ /* SIZES */
     for (int32_t i = 0; i < SIZES; i++) {

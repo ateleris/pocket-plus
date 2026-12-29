@@ -37,6 +37,7 @@ extern "C" {
 #define PP_ERR_MALFORMED (-2) /* packet fails a validity check (green book 3.3.6) */
 #define PP_ERR_ARGUMENT  (-3) /* argument out of range or inconsistent with the state */
 #define PP_ERR_MEMORY    (-4) /* the shim could not allocate a buffer for the packet */
+#define PP_ERR_NOT_GUARANTEED (-5) /* too many vectors missed before this packet (green book 3.3.4) */
 
 typedef struct PPCompressor   PPCompressor;
 typedef struct PPDecompressor PPDecompressor;
@@ -63,18 +64,26 @@ PP_API int32_t       pp_compress(PPCompressor* c, const uint8_t* input, int32_t 
 /* ---- decompressor ---- */
 /* Starts decoding a stream of f-bit vectors. Returns NULL if f is out of range or allocation fails.
 
-   The decoder does not handle lost packets yet (green book 3.3.4), nor check that the first packet
-   it gets is the first of a stream (green book 3.3.6). Give it every packet in order, from the first
-   one. Otherwise it can return a wrong vector without an error, until it decodes a packet that does
-   not depend on earlier ones: one compressed with both send_mask_flag and uncompressed_flag. */
+   Give the decoder every packet that arrives, in order, and call pp_packet_lost once for each one
+   that does not. After at most V_t >= R_t losses in a row, the packet of step t decodes as if nothing
+   was lost. After more, or at the start, the decoder rejects each packet whose vector is not
+   guaranteed (green book 3.3.4). It accepts one with uncompressed_flag, and one that also has
+   send_mask_flag brings it back in step with the compressor.
+   The caller has to detect the losses, for instance with the sequence counter of the packets: without
+   the calls to pp_packet_lost, the decoder can return a wrong vector. */
 PP_API PPDecompressor* pp_decompressor_create(int32_t f);
 PP_API void            pp_decompressor_free(PPDecompressor* d);
 /* Decodes the output vector at the front of packet, of (packet_bits + 7) / 8 bytes, and writes I_t
-   into out. Returns the number of bits consumed, or a negative error code with the state unchanged.
+   into out. Returns the number of bits consumed, or a negative error code with the state unchanged:
+   after PP_ERR_MALFORMED or PP_ERR_NOT_GUARANTEED, call pp_packet_lost to go on with the next packet.
+   After too many losses a good packet can give either error.
    This prefix operation accepts any trailing bits, so packet can be the whole rest of a stream: it
    reads at most pp_compress_output_capacity_bits(f) bits. */
 PP_API int32_t         pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                                      uint8_t* out);
+
+/* Tells the decoder that the packet of this time step is lost, or given up after an error. */
+PP_API void            pp_packet_lost(PPDecompressor* d);
 
 /* Decode one byte-delimited packet. packet_bits must be a multiple of eight. Return the number
    of bits consumed, excluding zero padding. Reject nonzero padding or more than seven spare

@@ -44,7 +44,7 @@ object PocketImperative {
     val HistoryVectors: Int = 7
     /** The definitions only read min(t, 16), so t saturates there. */
     val TSaturation: Int = 16
-    /** The decoder's loss counters saturate at 16 (green book 3.3.4.2). */
+    /** The decoder's count of missed vectors saturates at 16 (Decoder.NOT_SYNCHRONISED, green book 3.3.4.2). */
     val LossSaturation: Int = 16
 
     /** Bytes needed to pack a vector of f bits, the size of a vector in the C API. */
@@ -80,6 +80,8 @@ object PocketImperative {
     val ErrCapacity: Int = -1  // output buffer too small for this vector
     val ErrMalformed: Int = -2 // packet fails a validity check (green book 3.3.6)
     val ErrArgument: Int = -3  // an argument is out of range or inconsistent with the state
+    // -4 is the shim's PP_ERR_MEMORY
+    val ErrNotGuaranteed: Int = -5 // the packet decodes, but after too many missed vectors (R1Decoder.missedAfter)
   }
 
   /** Expose both logical lengths used in the contracts of BitArray.size and BitArray.clear. */

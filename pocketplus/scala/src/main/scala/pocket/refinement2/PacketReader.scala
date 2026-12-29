@@ -3,12 +3,12 @@ package pocket.refinement2
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
 import pocket.ListLemmas.{lemmaDropDrop, lemmaTakeAtLeastSize}
-import pocket.PocketImperative.{Errors, Layout, allZeroFrom, lemmaNextBit, lemmaWidth}
+import pocket.PocketImperative.{Errors, Layout, allZeroFrom, copyBits, lemmaNextBit, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
 import pocket.imperative.CountReader.{countSize, readBits, readCountKnownSize}
 import pocket.imperative.RunLengthReader.readRunLengthReversed
 import pocket.specification.{Decoder, RoundTripProof}
-import pocket.specification.BitVectors.{hammingWeight, maskFromDiff, not, or, xor}
+import pocket.specification.BitVectors.{differWhereSelectIsOne, hammingWeight, maskFromDiff, not, or, xor}
 import pocket.specification.EncDecUtils.isAllZero
 import pocket.specification.RunLengthEncDec.{MAX_F, bitInsertionFunction, countDecodePrefix, countDecodeSize, decodeNBits, runLengthDecode, runLengthEncodingSize}
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
@@ -225,19 +225,40 @@ object PacketReader {
     }
   })
 
+  /** One output vector: I_t, M_t, the bits after it, and the header that Decoder.readHeader gives. */
+  @ghost
+  private case class Parsed(it: List[Boolean], mt: List[Boolean], rest: List[Boolean], header: Decoder.Header)
+
   @ghost @pure @inline
-  private def fields(packet: BitArray, pos: Int, end: Int, mask: BitArray, out: BitArray,
-                     expected: Option[(List[Boolean], List[Boolean], List[Boolean])]): Boolean = {
-    require(packet.valid && mask.valid && out.valid)
-    if end == Errors.ErrMalformed then expected == None[(List[Boolean], List[Boolean], List[Boolean])]()
-    else pos <= end && end <= packet.size &&
-      expected == Some((out.toList, mask.toList, packet.toList.drop(BigInt(end))))
+  private def fields(packet: BitArray, pos: Int, end: Int, mask: BitArray, out: BitArray, header: PacketHeader, x: BitArray,
+                     expected: Option[Parsed]): Boolean = {
+    require(packet.valid && mask.valid && out.valid && x.valid)
+    if end == Errors.ErrMalformed then expected == None[Parsed]()
+    else pos <= end && end <= packet.size && (expected match {
+      case Some(Parsed(it, mt, rest, h)) =>
+        it == out.toList && mt == mask.toList && rest == packet.toList.drop(BigInt(end)) &&
+          PacketHeader.describes(header, h, mt, x.toList)
+      case None() => false
+    })
   }
 
-  /** The last flags of h_t determine whether q_t and the r_t bit are present. */
+  /** The bits after q_t, once the mask M_t is known. `fromHeader` is the mask that h_t gives. */
+  @ghost @pure @opaque
+  private def afterMask(data: List[Boolean], base: List[Boolean], fromHeader: List[Boolean], mt: List[Boolean], x: List[Boolean],
+                        vt: BigInt, dt: Boolean, ft: Boolean, includeX: Boolean): Option[Parsed] = {
+    require(base.size == mt.size && mt.size == x.size)
+    payload(data, base, mt, x, dt, includeX) match {
+      case Some((it, rest)) =>
+        val rt = !dt && data.nonEmpty && data.head
+        Some(Parsed(it, mt, rest, Decoder.Header(vt, ft, rt, hammingWeight(x.reverse), x, fromHeader)))
+      case None() => None()
+    }
+  }
+
+  /** The last flags of h_t determine whether q_t and the r_t bit are present. `mask` is the one that h_t gives. */
   @ghost @pure
   private def body(data: List[Boolean], base: List[Boolean], mask: List[Boolean], x: List[Boolean],
-                   hasC: Boolean): Option[(List[Boolean], List[Boolean], List[Boolean])] = {
+                   vt: BigInt, hasC: Boolean): Option[Parsed] = {
     require(1 <= base.size && base.size <= MAX_F && mask.size == base.size && x.size == base.size)
     val n: BigInt = if hasC then 1 else 0
     if data.size < n + 1 then None()
@@ -253,10 +274,7 @@ object PacketReader {
         else {
           val mt = if ft then maskFromDiff(runLengthDecode(q.tail.take(diffSize), base.size).reverse) else mask
           val rest = if dt then q else if ft then q.tail.drop(diffSize) else q.tail
-          payload(rest, base, mt, x, dt, ct == List(true)) match {
-            case Some((it, suffix)) => Some((it, mt, suffix))
-            case None() => None()
-          }
+          afterMask(rest, base, mask, mt, x, vt, dt, ft, ct == List(true))
         }
       }
     }
@@ -274,21 +292,25 @@ object PacketReader {
 
   @opaque @inlineOnce
   private def readBody(packet: BitArray, pos: Int, base: BitArray, mask: BitArray, x: BitArray,
-                       hasC: Boolean, out: BitArray): Int = {
+                       hasC: Boolean, out: BitArray, header: PacketHeader): Int = {
     StaticChecks.require(packet.valid && base.valid && mask.valid && x.valid && out.valid)
     require(0 <= pos && pos <= packet.size && 1 <= base.size && base.size <= Layout.MaxF)
     require(base.size == mask.size && mask.size == x.size && base.size == out.size)
-    requireWitness(readBody(bits(16), 0, bits(8), bits(8), bits(8), false, bits(8)))
+    requireWitness(readBody(bits(16), 0, bits(8), bits(8), bits(8), false, bits(8), PacketHeader(0, false, false, true, true)))
     @ghost val data = packet.toList.drop(BigInt(pos))
+    @ghost val vtInt = header.vt
+    @ghost val vt = BigInt(vtInt)
     ghostExpr {
       lemmaWidth(base, base.size)
+      lemmaWidth(mask, base.size)
       lemmaWidth(x, base.size)
-      unfold(body(data, base.toList, mask.toList, x.toList, hasC))
+      unfold(body(data, base.toList, mask.toList, x.toList, vt, hasC))
       lemmaRoom(packet, pos, if hasC then 2 else 1)
     }
-    @ghost val result = body(data, base.toList, mask.toList, x.toList, hasC)
+    @ghost val fromHeader = mask.toList
+    @ghost val result = body(data, base.toList, fromHeader, x.toList, vt, hasC)
     if packet.size - pos < (if hasC then 2 else 1) then {
-      ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
+      ghostExpr(check(result == None[Parsed]()))
       Errors.ErrMalformed
     } else {
       val ct = readFlag(packet, pos, hasC)
@@ -301,31 +323,73 @@ object PacketReader {
         lemmaRoom(packet, q, 1)
       }
       if !dt && q == packet.size then {
-        ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
+        ghostExpr(check(result == None[Parsed]()))
         Errors.ErrMalformed
       } else {
         val ft = readFlag(packet, q, !dt)
         val start = if !dt then q + 1 else q
-        val u = if ft then readSentMask(packet, start, mask) else start
+        // out is free until u_t: read q_t there, to compare it with the mask from h_t
+        val u = if ft then readSentMask(packet, start, out) else start
         if u < 0 then {
-          ghostExpr(check(result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
+          ghostExpr(check(result == None[Parsed]()))
           Errors.ErrMalformed
         } else {
-          ghostExpr(lemmaWidth(mask, base.size))
+          @ghost val rest = packet.toList.drop(BigInt(u))
+          @ghost val diffSize = if ft then runLengthEncodingSize(afterH.tail, base.toList.size) else BigInt(0)
+          @ghost val mt = if ft then maskFromDiff(runLengthDecode(afterH.tail.take(diffSize), base.toList.size).reverse) else fromHeader
+          ghostExpr {
+            check(diffSize != -1)
+            check(rest == (if dt then afterH else if ft then afterH.tail.drop(diffSize) else afterH.tail))
+            check(!ft || out.toList == mt)
+            check(result == afterMask(rest, base.toList, fromHeader, mt, x.toList, vt, dt, ft, ct))
+          }
+          header.ft = ft
+          if ft then {
+            PacketHeader.compareMasks(header, mask, out, x)
+            copyBits(out, mask)
+          } else {
+            header.maskAgrees = true
+            header.changesAgree = true
+          }
+          ghostExpr {
+            lemmaWidth(mask, base.size)
+            check(mask.toList == mt)
+            check(mt.size == x.toList.size && fromHeader.size == x.toList.size)
+            check(header.maskAgrees == (!ft || fromHeader == mt))
+            check(header.changesAgree == (!ft || !differWhereSelectIsOne(fromHeader, mt, x.toList)))
+            check(BigInt(header.vt) == vt && header.ft == ft)
+            unfold(afterMask(rest, base.toList, fromHeader, mask.toList, x.toList, vt, dt, ft, ct))
+          }
           val end = readPayload(packet, u, base, mask, x, dt, ct, out)
-          ghostExpr(check(fields(packet, pos, end, mask, out, result)))
+          if end >= 0 then {
+            ghostExpr(lemmaRoom(packet, u, 1))
+            header.rt = readFlag(packet, u, !dt)
+          }
+          ghostExpr {
+            if end >= 0 then {
+              check(header.rt == (!dt && rest.nonEmpty && rest.head))
+              val h = Decoder.Header(vt, ft, header.rt, hammingWeight(x.toList.reverse), x.toList, fromHeader)
+              unfold(PacketHeader.describes(header, h, mt, x.toList))
+              check(PacketHeader.describes(header, h, mt, x.toList))
+            }
+            check(fields(packet, pos, end, mask, out, header, x, result))
+            check(header.vt == vtInt)
+            check(mask.valid && mask.size == base.size && out.valid && out.size == base.size)
+          }
           end
         }
       }
     }
   }.ensuring(end => mask.valid && mask.size == old(mask).size && out.valid && out.size == old(out).size &&
-    fields(packet, pos, end, mask, out, body(packet.toList.drop(BigInt(pos)), base.toList, old(mask).toList, x.toList, hasC)))
+    header.vt == old(header).vt &&
+    fields(packet, pos, end, mask, out, header, x,
+      body(packet.toList.drop(BigInt(pos)), base.toList, old(mask).toList, x.toList, BigInt(old(header).vt), hasC)))
 
   /** When V_t = 0 or X_t is all zero, the changes toggle the old mask. Otherwise
     * e_t signals whether the selected bits of the inverted mask follow. */
   @ghost @pure
   private def afterV(data: List[Boolean], base: List[Boolean], previous: List[Boolean], x: List[Boolean],
-                     hasE: Boolean): Option[(List[Boolean], List[Boolean], List[Boolean])] = {
+                     vt: BigInt, hasE: Boolean): Option[Parsed] = {
     require(1 <= base.size && base.size <= MAX_F && previous.size == base.size && x.size == base.size)
     if hasE && data.isEmpty then None()
     else {
@@ -339,27 +403,27 @@ object PacketReader {
         val y = if sendY then kt else List.fill(weight)(false)
         val mt = if !hasE then xor(previous, x)
                  else not(bitInsertionFunction(not(previous).reverse, x.reverse, y)).reverse
-        body(rest, base, mt, x, kt.nonEmpty)
+        body(rest, base, mt, x, vt, kt.nonEmpty)
       }
     }
   }
 
   @opaque @inlineOnce
   private def readAfterV(packet: BitArray, pos: Int, base: BitArray, previous: BitArray, x: BitArray,
-                         hasE: Boolean, mask: BitArray, out: BitArray): Int = {
+                         hasE: Boolean, mask: BitArray, out: BitArray, header: PacketHeader): Int = {
     StaticChecks.require(packet.valid && base.valid && previous.valid && x.valid && mask.valid && out.valid)
     require(0 <= pos && pos <= packet.size && 1 <= base.size && base.size <= Layout.MaxF)
     require(base.size == previous.size && mask.size == x.size && base.size == mask.size && out.size == base.size)
-    requireWitness(readAfterV(bits(16), 0, bits(8), bits(8), bits(8), true, bits(8), bits(8)))
+    requireWitness(readAfterV(bits(16), 0, bits(8), bits(8), bits(8), true, bits(8), bits(8), PacketHeader(0, false, false, true, true)))
     ghostExpr {
       lemmaWidth(x, base.size)
       lemmaWidth(base, base.size)
       compareIntPreservedByToBigInt(base.size, 1)
       lemmaRoom(packet, pos, 1)
-      unfold(afterV(packet.toList.drop(BigInt(pos)), base.toList, previous.toList, x.toList, hasE))
+      unfold(afterV(packet.toList.drop(BigInt(pos)), base.toList, previous.toList, x.toList, BigInt(header.vt), hasE))
     }
     @ghost val data = packet.toList.drop(BigInt(pos))
-    @ghost val result = afterV(data, base.toList, previous.toList, x.toList, hasE)
+    @ghost val result = afterV(data, base.toList, previous.toList, x.toList, BigInt(header.vt), hasE)
     if hasE && pos == packet.size then Errors.ErrMalformed
     else {
       val sendY = readFlag(packet, pos, hasE)
@@ -375,15 +439,64 @@ object PacketReader {
         start
       }
       if end < 0 then {
-        ghostExpr(check(k.size < n && result == None[(List[Boolean], List[Boolean], List[Boolean])]()))
+        ghostExpr(check(k.size < n && result == None[Parsed]()))
         Errors.ErrMalformed
       } else {
         ghostExpr(lemmaConsumed(packet, start, end, n))
-        readBody(packet, end, base, mask, x, start != end, out)
+        readBody(packet, end, base, mask, x, start != end, out, header)
       }
     }
   }.ensuring(end => mask.valid && mask.size == old(mask).size && out.valid && out.size == old(out).size &&
-    fields(packet, pos, end, mask, out, afterV(packet.toList.drop(BigInt(pos)), base.toList, previous.toList, x.toList, hasE)))
+    header.vt == old(header).vt &&
+    fields(packet, pos, end, mask, out, header, x,
+      afterV(packet.toList.drop(BigInt(pos)), base.toList, previous.toList, x.toList, BigInt(old(header).vt), hasE)))
+
+  /** Unfold afterMask on the bits that body passes to it. */
+  @ghost @opaque @inlineOnce
+  private def lemmaAfterMask(data: List[Boolean], base: List[Boolean], mask: List[Boolean], x: List[Boolean],
+                             vt: BigInt, hasC: Boolean): Unit = {
+    require(1 <= base.size && base.size <= MAX_F && mask.size == base.size && x.size == base.size)
+    val n: BigInt = if hasC then 1 else 0
+    if data.size >= n + 1 then {
+      val (ct, afterC) = data.splitAtIndex(n)
+      val dt = afterC.head
+      val q = afterC.tail
+      if dt || !q.isEmpty then {
+        val ft = !dt && q.head
+        val diffSize = if ft then runLengthEncodingSize(q.tail, base.size) else BigInt(0)
+        if diffSize != -1 then {
+          val mt = if ft then maskFromDiff(runLengthDecode(q.tail.take(diffSize), base.size).reverse) else mask
+          val rest = if dt then q else if ft then q.tail.drop(diffSize) else q.tail
+          unfold(afterMask(rest, base, mask, mt, x, vt, dt, ft, ct == List(true)))
+        }
+      }
+    }
+  }.ensuring(_ => {
+    val n: BigInt = if hasC then 1 else 0
+    val result = body(data, base, mask, x, vt, hasC)
+    if data.size < n + 1 then result == None[Parsed]()
+    else {
+      val (ct, afterC) = data.splitAtIndex(n)
+      val dt = afterC.head
+      val q = afterC.tail
+      if !dt && q.isEmpty then result == None[Parsed]()
+      else {
+        val ft = !dt && q.head
+        val diffSize = if ft then runLengthEncodingSize(q.tail, base.size) else BigInt(0)
+        if diffSize == -1 then result == None[Parsed]()
+        else {
+          val mt = if ft then maskFromDiff(runLengthDecode(q.tail.take(diffSize), base.size).reverse) else mask
+          val rest = if dt then q else if ft then q.tail.drop(diffSize) else q.tail
+          result == (payload(rest, base, mt, x, dt, ct == List(true)) match {
+            case Some((it, suffix)) =>
+              val rt = !dt && rest.nonEmpty && rest.head
+              Some(Parsed(it, mt, suffix, Decoder.Header(vt, ft, rt, hammingWeight(x.reverse), x, mask)))
+            case None() => None[Parsed]()
+          })
+        }
+      }
+    }
+  })
 
   /** Relate the cursor boundaries to the splits in the executable specification.
     * x in scratch space is the reverse of the field decoded from the wire. */
@@ -407,7 +520,8 @@ object PacketReader {
             val y = if et == List(true) then kt else List.fill(hammingWeight(xt))(false)
             val mt = if !hasE then xor(previous, xt.reverse)
                      else not(bitInsertionFunction(not(previous).reverse, xt, y)).reverse
-            unfold(body(afterK, base, mt, xt.reverse, kt.nonEmpty))
+            unfold(body(afterK, base, mt, xt.reverse, decodeNBits(v), kt.nonEmpty))
+            lemmaAfterMask(afterK, base, mt, xt.reverse, decodeNBits(v), kt.nonEmpty)
           }
         }
       }
@@ -419,17 +533,21 @@ object PacketReader {
     else {
       val xt = runLengthDecode(data.take(n), base.size)
       val v = decodeNBits(data.drop(n).take(4))
-      result == afterV(data.drop(n).drop(4), base, previous, xt.reverse, v != 0 && !isAllZero(xt))
+      afterV(data.drop(n).drop(4), base, previous, xt.reverse, v, v != 0 && !isAllZero(xt)) match {
+        case None() => result == None[(List[Boolean], List[Boolean], List[Boolean])]()
+        case Some(Parsed(it, mt, rest, header)) =>
+          result == Some((it, mt, rest)) && Decoder.readHeader(base.size, previous, data) == Some(header)
+      }
     }
   })
 
   @opaque @inlineOnce
   def readFields(packet: BitArray, base: BitArray, previous: BitArray, x: BitArray,
-                 mask: BitArray, out: BitArray): Int = {
+                 mask: BitArray, out: BitArray, header: PacketHeader): Int = {
     StaticChecks.require(packet.valid && base.valid && previous.valid && x.valid && mask.valid && out.valid)
     require(1 <= base.size && base.size <= Layout.MaxF && previous.size == base.size)
     require(x.size == base.size && mask.size == base.size && out.size == base.size)
-    requireWitness(readFields(bits(16), bits(8), bits(8), bits(8), bits(8), bits(8)))
+    requireWitness(readFields(bits(16), bits(8), bits(8), bits(8), bits(8), bits(8), PacketHeader(0, false, false, true, true)))
     ghostExpr {
       lemmaWidth(base, base.size)
       lemmaWidth(previous, base.size)
@@ -457,13 +575,32 @@ object PacketReader {
           RoundTripProof.lemmaIsAllZeroReverse(xt)
           compareIntPreservedByToBigInt(vt, 0)
         }
-        val end = readAfterV(packet, pos + 4, base, previous, x, hasE, mask, out)
-        ghostExpr(check(fields(packet, 0, end, mask, out, expected) && (end == Errors.ErrMalformed || end > 0)))
+        header.vt = vt
+        val end = readAfterV(packet, pos + 4, base, previous, x, hasE, mask, out, header)
+        ghostExpr(check(parsed(packet, end, base, previous, x, mask, out, header)))
         end
       }
     }
   }.ensuring(end => x.valid && x.size == old(x).size && mask.valid && mask.size == old(mask).size &&
-    out.valid && out.size == old(out).size &&
-    fields(packet, 0, end, mask, out, Decoder.decodeFieldsPrefix(base.toList.size, base.toList, previous.toList, packet.toList)) &&
-    (end == Errors.ErrMalformed || end > 0))
+    out.valid && out.size == old(out).size && parsed(packet, end, base, previous, x, mask, out, header))
+
+  /** The contract of readFields: Decoder.decodeFieldsPrefix and Decoder.readHeader on the bits of the packet. */
+  @ghost @pure @inline
+  def parsed(packet: BitArray, end: Int, base: BitArray, previous: BitArray, x: BitArray,
+             mask: BitArray, out: BitArray, header: PacketHeader): Boolean = {
+    require(packet.valid && base.valid && previous.valid && x.valid && mask.valid && out.valid)
+    require(1 <= base.size && base.size <= Layout.MaxF && previous.size == base.size)
+    requireWitness(parsed(bits(16), 0, bits(8), bits(8), bits(8), bits(8), bits(8), PacketHeader(0, false, false, true, true)))
+    lemmaWidth(base, base.size)
+    lemmaWidth(previous, base.size)
+    val f = base.toList.size
+    val result = Decoder.decodeFieldsPrefix(f, base.toList, previous.toList, packet.toList)
+    if end == Errors.ErrMalformed then result == None[(List[Boolean], List[Boolean], List[Boolean])]()
+    else 0 < end && end <= packet.size &&
+      result == Some((out.toList, mask.toList, packet.toList.drop(BigInt(end)))) &&
+      (Decoder.readHeader(f, previous.toList, packet.toList) match {
+        case Some(h) => PacketHeader.describes(header, h, mask.toList, x.toList)
+        case None() => false
+      })
+  }
 }
