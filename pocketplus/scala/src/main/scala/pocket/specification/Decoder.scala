@@ -71,6 +71,10 @@ object Decoder {
     *  - r_t = 1: I_t is in the vector in full, whatever the state;
     *  - r_t = 0: the vectors missed are at most V_t, the effective robustness level that the vector announces
     *    (bluebook section 2.1).
+    * A vector whose full mask is inconsistent with its h_t is rejected (CCSDS 124.0-Y-1, section 3.3: "If a full
+    * mask is received and its contents can be determined to be inconsistent with those signaled in vector h of
+    * the input given the decoder's synchronization status, the packet must also be flagged as invalid"). The
+    * rule is the one of pocketrust, see the comment in the body.
     * Otherwise the vector is rejected. A lost vector and a rejected vector count as missed: they advance t and
     * keep I_{t-1} and M_{t-1} of the last accepted vector.
     *
@@ -91,10 +95,19 @@ object Decoder {
     otOpt match {
       case None() => (None[List[Boolean]](), missedState)
       case Some(ot) =>
-        (decodeVector(st, ot, yellowBookTrailingBits), readHeader(st.f, ot)) match {
+        (decodeVector(st, ot, yellowBookTrailingBits), readHeader(st.f, st.mtMinusOne, ot)) match {
           case (Some((it, nextSt)), Some(header)) =>
             val withinRobustness: Boolean = s.missed <= header.vt
-            if header.rt || withinRobustness then {
+            // A full mask (f_t = 1) is checked against the mask that h_t gives from the state.
+            //  - r_t = 0, or the state is within the robustness of the vector: the two masks must be equal.
+            //  - Otherwise the mask of the state is not reliable, but at the positions of X_t, when V_t > 0, h_t
+            //    gives the value of the mask whatever the state: the two masks must be equal there.
+            val mt: List[Boolean] = nextSt.mtMinusOne
+            val maskIsInconsistent: Boolean =
+              header.ft && header.maskFromHt != mt && (
+                !header.rt || withinRobustness ||
+                (header.vt > 0 && differWhereSelectIsOne(header.maskFromHt, mt, header.changed)))
+            if !maskIsInconsistent && (header.rt || withinRobustness) then {
               val maskIsRight: Boolean =
                 !header.rt || header.ft || withinRobustness || (header.vt > 0 && header.xtOnes == st.f)
               (Some[List[Boolean]](it), DecoderStateWithLoss(nextSt, if maskIsRight then BigInt(0) else missedState.missed))
@@ -166,17 +179,23 @@ object Decoder {
     * @param ft f_t: q_t carries the mask
     * @param rt r_t: u_t carries the whole I_t
     * @param xtOnes number of ones of X_t
+    * @param changed X_t as a vector of F bits (not reversed): the positions where the mask changed in the last
+    *                V_t + 1 steps
+    * @param maskFromHt M_t as h_t gives it from the mask of the state (bluebook section 2.1), as
+    *                   decodeFieldsPrefix computes it when f_t = 0
     */
-  case class Header(vt: BigInt, ft: Boolean, rt: Boolean, xtOnes: BigInt)
+  case class Header(vt: BigInt, ft: Boolean, rt: Boolean, xtOnes: BigInt, changed: List[Boolean], maskFromHt: List[Boolean])
 
   /**
     * Reads the header of the output vector at the start of `ot`, for vectors of F bits. It parses h_t and q_t as
-    * Decoder.decodeFieldsPrefix does, up to the flag r_t.
+    * Decoder.decodeFieldsPrefix does, up to the flag r_t, and rebuilds the mask from h_t and the mask of the
+    * state in the same way.
     *
+    * @param mtMinusOne the mask of the decoder state
     * @return the header, or None if `ot` is not well formed up to r_t
     */
-  def readHeader(f: BigInt, ot: List[Boolean]): Option[Header] = {
-    require(1 <= f && f <= RunLengthEncDec.MAX_F)
+  def readHeader(f: BigInt, mtMinusOne: List[Boolean], ot: List[Boolean]): Option[Header] = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F && mtMinusOne.size == f)
     val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
     if xtSize == -1 then None()
     else {
@@ -199,15 +218,24 @@ object Decoder {
             if afterKt.size < ctSize + 1 then None()
             else {
               val (ct, afterCt) = afterKt.splitAtIndex(ctSize)
+              // The mask recovered from h_t, as in decodeFieldsPrefix
+              val maskFromHt: List[Boolean] =
+                if vt == 0 || isAllZero(xt) then
+                  xor(mtMinusOne, xt.reverse)
+                else {
+                  val yt: List[Boolean] = if et == List(true) then kt else List.fill(xtOnes)(false)
+                  not(RunLengthEncDec.bitInsertionFunction(not(mtMinusOne).reverse, xt, yt)).reverse
+                }
+              val changed: List[Boolean] = xt.reverse
               afterCt match {
-                case Cons(true, _) => Some(Header(vt, false, false, xtOnes)) // d_t = 1: f_t = r_t = 0
-                case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes))
+                case Cons(true, _) => Some(Header(vt, false, false, xtOnes, changed, maskFromHt)) // d_t = 1: f_t = r_t = 0
+                case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes, changed, maskFromHt))
                 case Cons(false, Cons(true, maskAndRest)) =>
                   val maskSize = RunLengthEncDec.runLengthEncodingSize(maskAndRest, f)
                   if maskSize == -1 then None()
                   else
                     maskAndRest.splitAtIndex(maskSize)._2 match {
-                      case Cons(rt, _) => Some(Header(vt, true, rt, xtOnes))
+                      case Cons(rt, _) => Some(Header(vt, true, rt, xtOnes, changed, maskFromHt))
                       case Nil() => None()
                     }
                 case _ => None()
@@ -217,7 +245,10 @@ object Decoder {
         }
       }
     }
-  }
+  }.ensuring(res => res match {
+    case Some(header) => header.changed.size == f && header.maskFromHt.size == f
+    case None() => true
+  })
 
   /**
     * Decodes the output vector o_t at the start of `bits`, and returns the bits that follow it. Unlike
