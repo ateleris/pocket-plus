@@ -171,9 +171,9 @@ object RobustnessProof {
     })
     val cs = encoderStateBefore
     cs.lemmaInvariant()
+    lemmaEqualWhereSelectIsZeroRefl(cs.mtMinusOne, orAll(cs.f, cs.dts.take(0)))
     if cs.t > 0 then {
       lemmaFillFalseIsAllZero(cs.f)
-      lemmaEqualWhereSelectIsZeroRefl(cs.mtMinusOne, orAll(cs.f, cs.dts.take(0)))
       lemmaInvBitsInit(cs.itMinusOne, cs.mtMinusOne, cs.btMinusOne, orAll(cs.f, cs.dts.take(0)), cs.pts.take(0).count(EncDecUtils.isTrue))
       assert(lossInvariant(cs, cs.itMinusOne, cs.mtMinusOne, 0))
     }
@@ -774,8 +774,8 @@ object RobustnessProof {
     * `diff` is the vector whose RLE q_t carries when f_t = 1.
     */
   @ghost @inlineOnce @opaque
-  def lemmaReadHeader(f: BigInt, xt: List[Boolean], yt: List[Boolean], vt: BigInt, et: List[Boolean], kt: List[Boolean], ct: List[Boolean], dt: Boolean, ft: Boolean, rt: Boolean, diff: List[Boolean], qt: List[Boolean], ut: List[Boolean]): Unit = {
-    require(1 <= f && f <= RunLengthEncDec.MAX_F && xt.size == f && diff.size == f)
+  def lemmaReadHeader(f: BigInt, mtMinusOne: List[Boolean], xt: List[Boolean], yt: List[Boolean], vt: BigInt, et: List[Boolean], kt: List[Boolean], ct: List[Boolean], dt: Boolean, ft: Boolean, rt: Boolean, diff: List[Boolean], qt: List[Boolean], ut: List[Boolean]): Unit = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F && xt.size == f && diff.size == f && mtMinusOne.size == f)
     require(0 <= vt && vt < 16)
     require(yt.size == hammingWeight(xt))
     require(et == (if vt == 0 || isAllZero(xt) then List[Boolean]() else if isAllZero(yt) then List(false) else List(true)))
@@ -817,6 +817,12 @@ object RobustnessProof {
     ListUtils.lemmaSplitAtIndexConcatSize(ct, afterCt, ctSize)
     assert(afterCt.head == dt && afterCt.tail == afterHt)
 
+    // the mask recovered from h_t: the decoder's Y_t is the encoder's one
+    val ytDecoded: List[Boolean] = if et == List(true) then kt else List.fill(hammingWeight(xt))(false)
+    if vt != 0 && !isAllZero(xt) && isAllZero(yt) then
+      lemmaListFillFalseIsAllZero(yt)
+    assert(vt == 0 || isAllZero(xt) || ytDecoded == yt)
+
     if !dt then {
       if ft then {
         val diffEncoded = RunLengthEncDec.runLengthEncode(diff)
@@ -830,17 +836,110 @@ object RobustnessProof {
   }.ensuring(_ => {
     val rle = RunLengthEncDec.runLengthEncode(xt)
     val vtBits = RunLengthEncDec.encodeNBits(vt, 4, RunLengthEncDec.pow2Fast(4))
-    Decoder.readHeader(f, rle ++ (vtBits ++ (et ++ (kt ++ (ct ++ (List(dt) ++ (qt ++ ut))))))) match {
-      case Some(header) => header.vt == vt && header.ft == ft && header.rt == rt
+    Decoder.readHeader(f, mtMinusOne, rle ++ (vtBits ++ (et ++ (kt ++ (ct ++ (List(dt) ++ (qt ++ ut))))))) match {
+      case Some(header) =>
+        header.vt == vt && header.ft == ft && header.rt == rt && header.changed == xt.reverse &&
+        header.maskFromHt == (
+          if vt == 0 || isAllZero(xt) then xor(mtMinusOne, xt.reverse)
+          else not(RunLengthEncDec.bitInsertionFunction(not(mtMinusOne).reverse, xt, yt)).reverse)
       case None() => false
     }
   })
 
-  /** readHeader on an output vector of the encoder gives its V_t, f_t and r_t. */
+  /**
+    * The decoder's mask sM agrees with the M_t of this step outside of X_t (not reversed): what h_t needs to give M_t
+    * from sM.
+    */
+  @ghost
+  def maskCoveredByXt(params: EncoderState, sM: List[Boolean], it: List[Boolean], pt: Boolean, robustnessT: BigInt): Boolean = {
+    require(params.f == it.size && sM.size == params.f && 0 <= robustnessT && robustnessT <= MAX_R)
+    params.lemmaInvariant()
+    val f = params.f
+    val (_, mt) = Encoder.updateMaskAndBuild(params, it, pt)
+    val dvect = Encoder.updateChangeVector(params, mt)
+    val ds = params.dts.take(robustnessT)
+    ListSpecs.contentSubsetPreservesForall(params.dts, ds, (dv: List[Boolean]) => dv.size == f)
+    ListSpecs.listAppendValidProp(List(dvect), ds, (dv: List[Boolean]) => dv.size == f)
+    equalWhereSelectIsZero(mt, sM, or(f, ds ++ List(dvect)))
+  }
+
+  /**
+    * The decoder holds the mask sM of a vector k steps back, with k at most V_t: sM agrees with the M_t of this step
+    * outside of X_t. With k = 0 it is the mask of the encoder.
+    */
   @ghost @inlineOnce @opaque
-  def lemmaReadHeaderOfOutputVector(params: EncoderState, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
-    require(params.f == it.size)
+  def lemmaStaleMaskCoveredByXt(params: EncoderState, sM: List[Boolean], k: BigInt, it: List[Boolean], pt: Boolean, robustnessT: BigInt): Unit = {
+    require(params.f == it.size && sM.size == params.f && 0 <= robustnessT && robustnessT <= MAX_R)
+    require(0 <= k && k <= 15 && k <= params.t && k <= Encoder.compVt(params, robustnessT))
+    require(k == 0 ==> (sM == params.mtMinusOne))
+    require(equalWhereSelectIsZero(params.mtMinusOne, sM, orAll(params.f, params.dts.take(k))))
+    params.lemmaInvariant()
+    val f = params.f
+    val (_, mt) = Encoder.updateMaskAndBuild(params, it, pt)
+    val dvect = Encoder.updateChangeVector(params, mt)
+    val ds = params.dts.take(robustnessT)
+    ListSpecs.contentSubsetPreservesForall(params.dts, ds, (dv: List[Boolean]) => dv.size == f)
+    ListSpecs.listAppendValidProp(List(dvect), ds, (dv: List[Boolean]) => dv.size == f)
+    val xt = or(f, ds ++ List(dvect))
+    if params.t == 0 then {
+      // the first step does not change the mask, and nothing was lost before it
+      assert(mt == params.mtMinusOne && sM == params.mtMinusOne)
+      lemmaEqualWhereSelectIsZeroRefl(mt, xt)
+    } else {
+      assert(dvect == xor(mt, params.mtMinusOne))
+      val a = orAll(f, params.dts.take(k))
+      val aFin = or(dvect, a)
+      lemmaMaskStep(params.mtMinusOne, mt, sM, a)
+      lemmaOrListAppend(f, ds, dvect)
+      lemmaSubOrAllTakeZeroRun(f, params.dts, k, robustnessT)
+      lemmaSubOrMono(a, orAll(f, ds), dvect)
+      assert(subBits(aFin, xt))
+      lemmaEqualWhereSelectIsZeroWiden(mt, sM, aFin, xt)
+    }
+  }.ensuring(_ => maskCoveredByXt(params, sM, it, pt, robustnessT))
+
+  /** A lost step preserves the part of lossInvariant that is on the mask, from t = 0 on. */
+  @ghost @inlineOnce @opaque
+  def lemmaMaskInvariantStep(cs: EncoderState, sM: List[Boolean], k: BigInt, it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
+    require(cs.f == it.size && sM.size == cs.f && 0 <= robustnessT && robustnessT <= MAX_R && (cs.t > robustnessT || (ft && rt)))
+    require(0 <= k && k < 15 && k <= cs.t)
+    require(k == 0 ==> (sM == cs.mtMinusOne))
+    require(equalWhereSelectIsZero(cs.mtMinusOne, sM, orAll(cs.f, cs.dts.take(k))))
+    cs.lemmaInvariant()
+    val f = cs.f
+    val (_, cs2) = Encoder.step(cs, it, pt, ft, rt, robustnessT)
+    val (bt, mt) = Encoder.updateMaskAndBuild(cs, it, pt)
+    val dvect = Encoder.updateChangeVector(cs, mt)
+    assert(cs2.mtMinusOne == mt)
+    val n = min(cs.t + 1, 15)
+    assert(k + 1 <= n)
+    lemmaTakeTake(Cons(dvect, cs.dts), n, k + 1)
+    assert(cs2.dts.take(k + 1) == Cons(dvect, cs.dts.take(k)))
+    val a = orAll(f, cs.dts.take(k))
+    assert(orAll(f, cs2.dts.take(k + 1)) == or(dvect, a))
+    if cs.t == 0 then {
+      assert(mt == cs.mtMinusOne && sM == cs.mtMinusOne)
+      lemmaEqualWhereSelectIsZeroRefl(mt, or(dvect, a))
+    } else {
+      assert(dvect == xor(mt, cs.mtMinusOne))
+      lemmaMaskStep(cs.mtMinusOne, mt, sM, a)
+    }
+  }.ensuring(_ => {
+    val cs2 = Encoder.step(cs, it, pt, ft, rt, robustnessT)._2
+    equalWhereSelectIsZero(cs2.mtMinusOne, sM, orAll(cs2.f, cs2.dts.take(k + 1)))
+  })
+
+  /**
+    * readHeader on an output vector of the encoder, from a decoder mask sM that agrees with M_t outside of X_t, gives
+    * its V_t, f_t and r_t, and M_t as the mask that h_t gives from sM. When V_t = 0 the decoder flips the bits of
+    * X_t, so sM must be the mask of the encoder.
+    */
+  @ghost @inlineOnce @opaque
+  def lemmaReadHeaderOfOutputVector(params: EncoderState, sM: List[Boolean], it: List[Boolean], pt: Boolean, ft: Boolean, rt: Boolean, robustnessT: BigInt): Unit = {
+    require(params.f == it.size && sM.size == params.f)
     require(0 <= robustnessT && robustnessT <= MAX_R)
+    require(maskCoveredByXt(params, sM, it, pt, robustnessT))
+    require(Encoder.compVt(params, robustnessT) == 0 ==> (sM == params.mtMinusOne))
     params.lemmaInvariant()
     val f = params.f
 
@@ -883,14 +982,32 @@ object RobustnessProof {
     assert(Encoder.outputVector(params, it, pt, ft, rt, robustnessT) == (ht ++ qt ++ ut, bt, mt, dvect))
 
     RunLengthEncDec.lemmaBitExtractionSize(not(mt).reverse, xt)
-    lemmaReadHeader(f, xt, yt, vt, et, kt, ct, dt, ft, rt, diff, qt, ut)
+    lemmaReadHeader(f, sM, xt, yt, vt, et, kt, ct, dt, ft, rt, diff, qt, ut)
+
+    // the mask that h_t gives from sM is M_t
+    ListSpecs.reverseReverse(or(f, ds ++ List(dvect)))
+    lemmaMaskFromHtStale(mt, sM, xt)
+    if vt == 0 && !isAllZero(xt) then {
+      // V_t = 0: R_t = 0, X_t = D_t, and the decoder flips the bits of D_t in the mask of the encoder
+      assert(robustnessT == 0 && ds.isEmpty && sM == params.mtMinusOne)
+      if params.t == 0 then {
+        lemmaFillFalseIsAllZero(f)
+        lemmaIsAllZeroReverse(List.fill(f)(false))
+        assert(isAllZero(xt))
+      } else {
+        assert(dvect == xor(mt, params.mtMinusOne))
+        lemmaMaskFromHt(mt, params.mtMinusOne, f, ds, xt)
+      }
+    }
     ListUtils.lemmaPacketAssoc(rle, vtBits, et, kt, ct, List(dt), qt, ut)
-  }.ensuring(_ =>
-    Decoder.readHeader(params.f, Encoder.outputVector(params, it, pt, ft, rt, robustnessT)._1) match {
-      case Some(header) => header.vt == Encoder.compVt(params, robustnessT) && header.ft == ft && header.rt == rt
+  }.ensuring(_ => {
+    val res = Encoder.outputVector(params, it, pt, ft, rt, robustnessT)
+    Decoder.readHeader(params.f, sM, res._1) match {
+      case Some(header) =>
+        header.vt == Encoder.compVt(params, robustnessT) && header.ft == ft && header.rt == rt && header.maskFromHt == res._3
       case None() => false
     }
-  )
+  })
 
   /**
     * Induction over the trace: the decoder holds the stale (sI, sM) of a vector k steps back, and has counted k
@@ -906,7 +1023,9 @@ object RobustnessProof {
     require(traceWithLoss.last == Some(Encoder.encodeTrace(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)._1.last))
     require(sI.size == cs.f && sM.size == cs.f)
     require(k == 0 ==> (sI == cs.itMinusOne && sM == cs.mtMinusOne))
-    require(t0 == cs.t - k)
+    require(t0 == cs.t - k && t0 >= 0)
+    // the part of lossInvariant that is on the mask, which also holds from t0 = 0
+    require(0 <= k && k <= 15 && equalWhereSelectIsZero(cs.mtMinusOne, sM, orAll(cs.f, cs.dts.take(k))))
     require(0 <= k && k + trace.size - 1 <= (
       if t0 > 0 then effectiveRobustnessOfLast(cs, trace, ptTrace, ftTrace, rtTrace, robustnessTTrace)
       else robustnessTTrace.last))
@@ -945,12 +1064,15 @@ object RobustnessProof {
         Decoder.theoremDecodePrefixEquivalent(st, ot, Nil[Boolean](), it, next)
         ListSpecs.rightUnitAppend(ot)
         assert(Decoder.decodePrefix(st, ot) == Some((it, next, Nil[Boolean]())))
-        // the vector announces its V_t, and k <= V_t
-        lemmaReadHeaderOfOutputVector(cs, it, pt, ft, rt, r)
+        // the vector announces its V_t, with k <= V_t, and its h_t gives M_t from the mask of the decoder
+        assert(k <= Encoder.compVt(cs, r))
+        lemmaStaleMaskCoveredByXt(cs, sM, k, it, pt, r)
+        lemmaReadHeaderOfOutputVector(cs, sM, it, pt, ft, rt, r)
         assert(k <= Encoder.compVt(cs, r))
         assert(Decoder.stepWithLoss(s, Some(ot), true) == (Some[List[Boolean]](it), Decoder.DecoderStateWithLoss(next, 0)))
       case Cons(_, tl) =>
         if t0 > 0 then lemmaLossInvariantStep(cs, sI, sM, k, it, pt, ft, rt, r)
+        lemmaMaskInvariantStep(cs, sM, k, it, pt, ft, rt, r)
         assert(Decoder.stepWithLoss(s, None[List[Boolean]](), true) == (None[List[Boolean]](), Decoder.DecoderStateWithLoss(DecoderState(cs2.t, cs2.f, sI, sM), k + 1)))
         lemmaRoundTripAfterLosses(cs2, sI, sM, k + 1, t0, tl, traceWithLoss.tail, ptTrace.tail, ftTrace.tail, rtTrace.tail, robustnessTTrace.tail)
     }

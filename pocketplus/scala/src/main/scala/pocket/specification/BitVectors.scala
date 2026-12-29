@@ -66,6 +66,16 @@ object BitVectors {
     }
   }.ensuring(res => res.size == dd.size)
 
+  /** a and b differ at an index where the selector is one. */
+  def differWhereSelectIsOne(a: List[Boolean], b: List[Boolean], selector: List[Boolean]): Boolean = {
+    require(a.size == selector.size && b.size == selector.size)
+    decreases(selector)
+    selector match {
+      case Nil() => false
+      case Cons(sh, stl) => (sh && a.head != b.head) || differWhereSelectIsOne(a.tail, b.tail, stl)
+    }
+  }
+
   /** a and b coincide at every index where the selector is zero. */
   @ghost
   def equalWhereSelectIsZero(a: List[Boolean], b: List[Boolean], selector: List[Boolean]): Boolean = {
