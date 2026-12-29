@@ -22,8 +22,9 @@ object EntryPoints {
   // ------------------------------------- MAIN ENTRY POINTS -------------------------------------
   // A caller uses two functions, one per direction:
   //  - encode: checks the input vector and the parameters of the step, then calls the verified Encoder.step;
-  //  - decode: finds F if needed, then calls the verified Decoder.decodePrefix (Decoder.step on an output
-  //    vector that may be followed by other bits), and tracks whether the decoder is synchronised.
+  //  - decode: finds F if needed, then calls the verified Decoder.decodePacket (Decoder.step on an output
+  //    vector followed by its padding), and tracks whether the decoder is synchronised. A flag switches to the
+  //    rule of the yellow book test vectors, which ignore any bits after the output vector.
   // The states they work on are created by initialEncoderState and initialDecoderEntryState. On the decoder
   // side a lost packet is reported with afterLostPacket. A caller that holds bytes converts them with readField,
   // readPacket and toBytes (section BYTES AND LISTS OF BITS).
@@ -94,28 +95,34 @@ object EntryPoints {
   /**
     * MAIN ENTRY POINT OF THE DECODER. TRUSTED (no specification is proven on it). Decodes the next packet of a
     * stream.
-    *  - Synchronised: the output vector is decoded with the verified Decoder.decodePrefix, which is Decoder.step
-    *    on an output vector followed by other bits (theoremDecodePrefixEquivalent). The bits after the output
-    *    vector are ignored, as the yellow book asks. A packet that does not decode is rejected and the decoder
-    *    is no longer synchronised.
+    *  - Synchronised: the packet is decoded from the state with the verified decoder (decodeVector). A packet
+    *    that does not decode is rejected and the decoder is no longer synchronised.
     *  - Not synchronised: only a packet with f_t = r_t = 1 is decoded (decodeDiscoverF), and only if its F is
     *    the known one when F is known. It gives F if F was not known. Any other packet is rejected; if it is cut
     *    inside I_t and F is not known, it still gives F (inputVectorLengthOfTruncated).
     *
+    * What may follow the output vector o_t in `bits` depends on `yellowBookTrailingBits`:
+    *  - false, the rule for a transport layer: `bits` is the packet as delivered, in whole bytes, and o_t is
+    *    followed by its padding only, 0 to 7 bits, all zero (Decoder.decodePacket). Anything else is rejected.
+    *  - true, the rule of the yellow book test vectors: any bits may follow o_t and they are ignored
+    *    (Decoder.decodePrefix). See decodeVector.
+    *
     * @param s state, from initialDecoderEntryState, afterLostPacket or the previous call
-    * @param bits the bits received for the packet: the output vector o_t, followed by any bits
+    * @param bits the bits received for the packet: the output vector o_t, followed by its padding or, with
+    *             yellowBookTrailingBits, by any bits
+    * @param yellowBookTrailingBits true only to follow the yellow book test vectors
     * @return (I_t, or None if the packet is rejected; state for the next call)
     */
-  def decode(s: DecoderEntryState, bits: List[Boolean]): (Option[List[Boolean]], DecoderEntryState) = {
+  def decode(s: DecoderEntryState, bits: List[Boolean], yellowBookTrailingBits: Boolean): (Option[List[Boolean]], DecoderEntryState) = {
     s.st match {
       case Some(st) =>
-        Decoder.decodePrefix(st, bits) match {
-          case Some((it, next, _)) => (Some[List[Boolean]](it), DecoderEntryState(s.f, Some(next)))
+        decodeVector(st, bits, yellowBookTrailingBits) match {
+          case Some((it, next)) => (Some[List[Boolean]](it), DecoderEntryState(s.f, Some(next)))
           case None() => (None[List[Boolean]](), afterLostPacket(s))
         }
       case None() =>
-        decodeDiscoverF(bits) match {
-          case Some((it, next, _)) if s.f.isEmpty || s.f == Some(next.f) =>
+        decodeDiscoverF(bits, yellowBookTrailingBits) match {
+          case Some((it, next)) if s.f.isEmpty || s.f == Some(next.f) =>
             (Some[List[Boolean]](it), DecoderEntryState(Some(next.f), Some(next)))
           case _ =>
             val f: Option[BigInt] =
@@ -128,6 +135,43 @@ object EntryPoints {
             (None[List[Boolean]](), DecoderEntryState(f, None[DecoderState]()))
         }
     }
+  }
+
+  /**
+    * TRUSTED (no specification is proven on it). Decodes one output vector from a state with the verified
+    * decoder, under one of two rules on the bits that follow the output vector o_t.
+    *
+    * Strict rule (yellowBookTrailingBits = false): Decoder.decodePacket. `bits` must be whole bytes, and o_t must
+    * be followed by its padding only: 0 to 7 bits, all zero. This is how a compressed packet is padded
+    * (CCSDS 124.0-Y-1, draft yellow book, March 2022, section 3.2: "At most 7 padding bits are added per
+    * compressed packet, all of which are defined to be zero").
+    *
+    * Yellow book rule (yellowBookTrailingBits = true): Decoder.decodePrefix, and the bits after o_t are ignored,
+    * whatever their number and value. The decoder test vectors of the yellow book need it (CCSDS 124.0-Y-1,
+    * section 3.3, test case 2):
+    *  - "If the Received Packet Length field is larger than the number of bits needed for decompressing a packet,
+    *    the remainder of the Compressed Packet Bitstream is to be ignored and decoding should resume normally at
+    *    the next byte."
+    *  - of the padding that completes the last byte of a received packet: "The value of these padding bits must
+    *    be ignored."
+    * These are considerations made "in addition to the normative specification" to produce the test vectors, not
+    * rules of the blue book. With this rule a corrupted packet that happens to decode as a shorter output vector
+    * is accepted, so it should be turned on to run these test vectors only.
+    *
+    * @return (I_t, state for the next step), or None if the vector does not decode under the chosen rule
+    */
+  def decodeVector(st: DecoderState, bits: List[Boolean], yellowBookTrailingBits: Boolean): Option[(List[Boolean], DecoderState)] = {
+    if yellowBookTrailingBits then
+      Decoder.decodePrefix(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else if EncDecUtils.isByteAligned(bits) then
+      Decoder.decodePacket(st, bits) match {
+        case Some((it, next, _)) => Some((it, next))
+        case None() => None()
+      }
+    else None()
   }
 
   // ------------------------------------- BYTES AND LISTS OF BITS -------------------------------------
@@ -159,7 +203,8 @@ object EntryPoints {
     * given the length in bits that was received with it. The bits after this length are ignored.
     *
     * @return the bits, or None if the length is not in 1..MAX_PACKET_BITS or there are fewer bytes than it
-    *         needs. The decoding of a stream then stops (yellow book).
+    *         needs. The decoding of a stream then stops (CCSDS 124.0-Y-1, section 3.3: a length of zero or
+    *         larger than 622627, or a packet cut by the end of the input).
     */
   @extern
   def readPacket(bytes: Array[Byte], declaredBits: Long): Option[List[Boolean]] = {
@@ -206,30 +251,32 @@ object EntryPoints {
 
   /**
     * TRUSTED (no specification is proven on it). Decodes an output vector without knowing F: reads F from the
-    * vector (readInputVectorLength), creates a decoder state for this F and decodes the vector with
-    * Decoder.decodePrefix. As decodePrefix, it accepts bits after the output vector and returns them: the yellow
-    * book asks to ignore what follows the bits needed to decode a packet.
+    * vector (readInputVectorLength), creates a decoder state for this F and decodes the vector from it with
+    * decodeVector, under the rule on trailing bits that the caller chose.
     *
     * Only an output vector with f_t = 1 and r_t = 1 is accepted, since it carries F, the whole mask M_t and the
     * whole input I_t: the result does not depend on the made-up content of the created state (I_{t-1} and
     * M_{t-1} all zero). The created state has t = 0 whatever the real time step of the vector is; the decoder
     * does not read t.
     *
-    * @param bits the output vector o_t, followed by any bits
-    * @return (I_t, state for the next step, bits after o_t), or None if o_t does not give F or does not decode
+    * @param bits the output vector o_t, followed by its padding or, with yellowBookTrailingBits, by any bits
+    * @return (I_t, state for the next step), or None if o_t does not give F or does not decode
     */
-  def decodeDiscoverF(bits: List[Boolean]): Option[(List[Boolean], DecoderState, List[Boolean])] = {
+  def decodeDiscoverF(bits: List[Boolean], yellowBookTrailingBits: Boolean): Option[(List[Boolean], DecoderState)] = {
     readInputVectorLength(bits) match {
       case Some((f, true, _)) =>
-        Decoder.decodePrefix(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), bits)
+        decodeVector(DecoderState(0, f, EncoderState.build0(f), EncoderState.build0(f)), bits, yellowBookTrailingBits)
       case _ => None()
-    }: Option[(List[Boolean], DecoderState, List[Boolean])]
+    }: Option[(List[Boolean], DecoderState)]
   }
 
   /**
     * TRUSTED (no specification is proven on it). F as given by an output vector that cannot be decoded because
-    * it is cut inside I_t: it has r_t = 1 and COUNT(F), and fewer than F bits after it. The yellow book asks to
-    * take this F into account when F is not known yet, although the vector itself is rejected.
+    * it is cut inside I_t: it has r_t = 1 and COUNT(F), and fewer than F bits after it. This F is taken into
+    * account when F is not known yet, although the vector itself is rejected (CCSDS 124.0-Y-1, section 3.3: "In case the
+    * decoder consumes all bits of the compressed packet before successfully decoding vector u of a reference
+    * packet, but after decoding the signaled packet length, this length is to be considered (and stored as the
+    * actual packet length if it is valid and was not known before)").
     *
     * @param bits the bits received for an output vector
     * @return F, or None if the vector does not give F or is not cut inside I_t (then decodeDiscoverF applies)

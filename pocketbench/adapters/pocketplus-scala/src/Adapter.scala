@@ -60,7 +60,9 @@ object Adapter extends Codec {
       case SSome(bits) => bits
       case _ => throw HookError(s"codec error: a packet declares $declaredBits bits and $availBits arrived")
     }
-    val (decoded, next) = EntryPoints.decode(state.state, bits)
+    // pocketbench feeds the decoder test vectors of the yellow book (CCSDS 124.0-Y-1, section 3.3), where the
+    // bits after the output vector, up to the declared length, are to be ignored: turn that rule on.
+    val (decoded, next) = EntryPoints.decode(state.state, bits, yellowBookTrailingBits = true)
     state.state = next
     decoded match {
       case SSome(it) =>
