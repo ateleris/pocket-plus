@@ -13,6 +13,7 @@ import pocket.PocketExecSpecLemmas.{
   lemmaRunLengthEncodeZeros, lemmaRunLengthEncodeZerosThenOne, lemmaShiftIsPow2, lemmaZerosThenZero
 }
 import pocket.PocketImperative.{Errors, Layout, Witnesses}
+import pocket.specification.BitVectors.{leftShift, xor}
 import pocket.specification.RunLengthEncDec.{
   MAX_F, ONE, ZERO, countE, countEncode, encodeNBits, floorLog2, pow2, pow2Fast, runLengthEncode
 }
@@ -223,11 +224,25 @@ object RunLengthEncDecMut {
     require(0 <= n && n <= size && size <= Layout.MaxF && 0 <= run && run <= size - n)
   }.ensuring(_ => BigInt(0) <= BigInt(run) && BigInt(0) <= BigInt(n) && BigInt(run) + BigInt(n) <= MAX_F)
 
+  /** The vector to encode: x itself, or x XOR (x << 1) for the mask in q_t (blue book 5.3.3.2). */
+  @ghost @pure @opaque
+  def scanned(x: List[Boolean], diff: Boolean): List[Boolean] = {
+    if diff then xor(x, leftShift(x)) else x
+  }.ensuring(_.size == x.size)
+
+  /** Bit i of x XOR (x << 1) compares bit i of x with the next one, or with zero at the end. */
+  @ghost @opaque @inlineOnce
+  def lemmaDifferenceAt(x: List[Boolean], i: BigInt): Unit = {
+    require(0 <= i && i < x.size)
+    decreases(i)
+    if i > 0 then lemmaDifferenceAt(x.tail, i - 1)
+  }.ensuring(_ => xor(x, leftShift(x))(i) == (x(i) != (i + 1 < x.size && x(i + 1))))
+
   /** What is left to write of a run-length encoding when the bits n - 1 down to 0 of x are still to be scanned
     * and the last `run` bits scanned were zeros: the encoding of these zeros followed by those bits, in scanning
     * order. The scan is specified by how this list shrinks. */
   @ghost @pure @opaque
-  def pendingRunLength(x: BitArray, n: Int, run: Int): List[Boolean] = {
+  def pendingRunLength(x: BitArray, diff: Boolean, n: Int, run: Int): List[Boolean] = {
     require(x.valid && 0 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
     lemmaScanBounds(n, run, x.size)
     val zeros = List.fill(BigInt(run))(ZERO)
@@ -235,58 +250,71 @@ object RunLengthEncDecMut {
       ListSpecs.rightUnitAppend(zeros)
       lemmaRunLengthEncodeZeros(BigInt(run))
     }
-    runLengthEncode(zeros ++ prefix(x, n).reverse)
+    runLengthEncode(zeros ++ scanned(x.toList, diff).take(BigInt(n)).reverse)
   }.ensuring(rest => n != 0 || rest == List(ONE, ZERO))
 
-  /** The first i + 1 bits in reverse order are bit i followed by the first i bits in reverse order. */
-  @ghost @opaque @inlineOnce
-  def lemmaPrefixReverseCons(x: BitArray, i: Int): Unit = {
-    require(x.valid && 0 <= i && i < x.size)
-    requireWitness(lemmaPrefixReverseCons(Witnesses.bits(8), 0))
-    val size = x.size
-    assert(BigInt(size) == x.toList.size)
-    datastructure.Utils.compareIntPreservedByToBigInt(i, size)
-    datastructure.Utils.additionIntPreservedByToBigInt(i, 1)
-    ListLemmas.lemmaTakeReverseCons(x.toList, BigInt(i))
-    unfold(prefix(x, i))
-    unfold(prefix(x, i + 1))
-  }.ensuring(_ => prefix(x, i + 1).reverse == Cons(x(i), prefix(x, i).reverse))
+  /** Bit i of the vector to encode, computed from x during the scan. */
+  @pure
+  def scannedBit(x: BitArray, diff: Boolean, i: Int): Boolean = {
+    StaticChecks.require(x.valid)
+    require(0 <= i && i < x.size)
+    requireWitness(scannedBit(Witnesses.bits(8), true, 0))
+    ghostExpr {
+      datastructure.Utils.compareIntPreservedByToBigInt(i, x.size)
+      datastructure.Utils.additionIntPreservedByToBigInt(i, 1)
+      datastructure.Utils.compareIntPreservedByToBigInt(i + 1, x.size)
+      unfold(scanned(x.toList, diff))
+      if diff then lemmaDifferenceAt(x.toList, BigInt(i))
+    }
+    x(i) != (diff && i + 1 < x.size && x(i + 1))
+  }.ensuring(res => res == scanned(x.toList, diff)(BigInt(i)))
 
-  /** Scanning a zero adds it to the run. */
+  /** The first i + 1 bits to encode in reverse order are bit i followed by the first i bits in reverse order. */
   @ghost @opaque @inlineOnce
-  def lemmaPendingZero(x: BitArray, n: Int, run: Int): Unit = {
+  def lemmaScannedReverseCons(x: BitArray, diff: Boolean, i: Int): Unit = {
+    require(x.valid && 0 <= i && i < x.size)
+    requireWitness(lemmaScannedReverseCons(Witnesses.bits(8), true, 0))
+    datastructure.Utils.compareIntPreservedByToBigInt(i, x.size)
+    datastructure.Utils.additionIntPreservedByToBigInt(i, 1)
+    ListLemmas.lemmaTakeReverseCons(scanned(x.toList, diff), BigInt(i))
+  }.ensuring(_ => scanned(x.toList, diff).take(BigInt(i + 1)).reverse ==
+    Cons(scannedBit(x, diff, i), scanned(x.toList, diff).take(BigInt(i)).reverse))
+
+  /** Scanning a zero adds it to the run. Here and below, the scanned bit is a case of the postcondition rather
+    * than a precondition, because checking a witness for that precondition is slow. */
+  @ghost @opaque @inlineOnce
+  def lemmaPendingZero(x: BitArray, diff: Boolean, n: Int, run: Int): Unit = {
     require(x.valid && 1 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
-    require(!x(n - 1))
-    requireWitness(lemmaPendingZero(Witnesses.bits(8), 1, 0))
-    lemmaPrefixReverseCons(x, n - 1)
+    requireWitness(lemmaPendingZero(Witnesses.bits(8), true, 8, 0))
+    lemmaScannedReverseCons(x, diff, n - 1)
     datastructure.Utils.additionIntPreservedByToBigInt(run, 1)
-    lemmaZerosThenZero(BigInt(run), prefix(x, n - 1).reverse)
-    unfold(pendingRunLength(x, n, run))
-    unfold(pendingRunLength(x, n - 1, run + 1))
-  }.ensuring(_ => pendingRunLength(x, n, run) == pendingRunLength(x, n - 1, run + 1))
+    lemmaZerosThenZero(BigInt(run), scanned(x.toList, diff).take(BigInt(n - 1)).reverse)
+    unfold(pendingRunLength(x, diff, n, run))
+    unfold(pendingRunLength(x, diff, n - 1, run + 1))
+  }.ensuring(_ => scannedBit(x, diff, n - 1) ||
+    pendingRunLength(x, diff, n, run) == pendingRunLength(x, diff, n - 1, run + 1))
 
   /** Scanning a one ends the run: COUNT(run + 1) is due, then what follows with an empty run. */
   @ghost @opaque @inlineOnce
-  def lemmaPendingOne(x: BitArray, n: Int, run: Int, before: List[Boolean]): Unit = {
+  def lemmaPendingOne(x: BitArray, diff: Boolean, n: Int, run: Int, before: List[Boolean]): Unit = {
     require(x.valid && 1 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n)
-    require(x(n - 1))
-    requireWitness(lemmaPendingOne(Witnesses.firstBitSet(8), 1, 0, List[Boolean]()))
+    requireWitness(lemmaPendingOne(Witnesses.bits(8), true, 8, 0, List[Boolean]()))
     lemmaScanBounds(n, run, x.size)
-    lemmaPrefixReverseCons(x, n - 1)
+    lemmaScannedReverseCons(x, diff, n - 1)
     datastructure.Utils.additionIntPreservedByToBigInt(run, 1)
     datastructure.Utils.subtractionIntPreservedByToBigInt(n, 1)
-    val rest = prefix(x, n - 1).reverse
+    val rest = scanned(x.toList, diff).take(BigInt(n - 1)).reverse
     lemmaRunLengthEncodeZerosThenOne(BigInt(run), rest)
-    unfold(pendingRunLength(x, n, run))
-    unfold(pendingRunLength(x, n - 1, 0))
-    ListSpecs.appendAssoc(before, countEncode(BigInt(run + 1)), pendingRunLength(x, n - 1, 0))
+    unfold(pendingRunLength(x, diff, n, run))
+    unfold(pendingRunLength(x, diff, n - 1, 0))
+    ListSpecs.appendAssoc(before, countEncode(BigInt(run + 1)), pendingRunLength(x, diff, n - 1, 0))
     ()
   }.ensuring(_ => {
     val count = countEncode(BigInt(run + 1))
-    val remaining = pendingRunLength(x, n - 1, 0)
-    val pending = pendingRunLength(x, n, run)
-    (before ++ count) ++ remaining == before ++ pending &&
-      pending.size == count.size + remaining.size && remaining.size >= 0
+    val remaining = pendingRunLength(x, diff, n - 1, 0)
+    val pending = pendingRunLength(x, diff, n, run)
+    !scannedBit(x, diff, n - 1) || ((before ++ count) ++ remaining == before ++ pending &&
+      pending.size == count.size + remaining.size && remaining.size >= 0)
   })
 
   /** The final two calls to writeBit append the terminator. */
@@ -296,29 +324,26 @@ object RunLengthEncDecMut {
     ListLemmas.lemmaAppendCons(before, ONE, List(ZERO))
   }.ensuring(_ => pending.size == 2 && before ++ pending == (before ++ List(ONE)) ++ List(ZERO))
 
-  /** Before the scan, everything is pending: the encoding of x read from its last bit to its first. */
+  /** Before the scan, everything is pending: the encoding of the vector read from its last bit to its first. */
   @ghost @opaque @inlineOnce
-  def lemmaPendingAll(x: BitArray): Unit = {
+  def lemmaPendingAll(x: BitArray, diff: Boolean): Unit = {
     require(x.valid && x.size <= Layout.MaxF)
-    val size = x.size
-    ListLemmas.lemmaTakeAtLeastSize(x.toList, BigInt(size))
-    unfold(prefix(x, size))
-    assert(prefix(x, size) == x.toList)
-    unfold(pendingRunLength(x, size, 0))
-  }.ensuring(_ => pendingRunLength(x, x.size, 0) == runLengthEncode(x.toList.reverse))
+    ListLemmas.lemmaTakeAtLeastSize(scanned(x.toList, diff), BigInt(x.size))
+    unfold(pendingRunLength(x, diff, x.size, 0))
+  }.ensuring(_ => pendingRunLength(x, diff, x.size, 0) == runLengthEncode(scanned(x.toList, diff).reverse))
 
   /** Scans the bits n - 1 down to 0 of x, after a run of `run` zeros, and writes from position pos what is left of
     * the run-length encoding: COUNT(run + 1) at each one, and the terminator at the end. */
   @tailrec
   @opaque @inlineOnce
-  def writeRunLengthFrom(x: BitArray, n: Int, run: Int, out: BitArray, pos: Int): Int = {
+  def writeRunLengthFrom(x: BitArray, diff: Boolean, n: Int, run: Int, out: BitArray, pos: Int): Int = {
     StaticChecks.require(x.valid && out.valid)
     require(0 <= n && n <= x.size && x.size <= Layout.MaxF && 0 <= run && run <= x.size - n && 0 <= pos && pos <= out.size)
-    requireWitness(writeRunLengthFrom(Witnesses.bits(8), 8, 0, Witnesses.bits(16), 0))
+    requireWitness(writeRunLengthFrom(Witnesses.bits(8), true, 8, 0, Witnesses.bits(16), 0))
     decreases(n)
     @ghost val before = prefix(out, pos)
     if (n == 0) {
-      ghostExpr(lemmaPendingEnd(before, pendingRunLength(x, n, run)))
+      ghostExpr(lemmaPendingEnd(before, pendingRunLength(x, diff, n, run)))
       if (out.size - pos < 2) {
         ghostExpr {
           subtractionIntPreservedByToBigInt(out.size, pos)
@@ -330,18 +355,18 @@ object RunLengthEncDecMut {
         writeBit(out, pos + 1, false)
         pos + 2
       }
-    } else if (x(n - 1)) {
-      ghostExpr(lemmaPendingOne(x, n, run, before))
+    } else if (scannedBit(x, diff, n - 1)) {
+      ghostExpr(lemmaPendingOne(x, diff, n, run, before))
       val next = writeCount(out, pos, run + 1)
       if (next < 0) next
-      else writeRunLengthFrom(x, n - 1, 0, out, next)
+      else writeRunLengthFrom(x, diff, n - 1, 0, out, next)
     } else {
-      ghostExpr(lemmaPendingZero(x, n, run))
-      writeRunLengthFrom(x, n - 1, run + 1, out, pos)
+      ghostExpr(lemmaPendingZero(x, diff, n, run))
+      writeRunLengthFrom(x, diff, n - 1, run + 1, out, pos)
     }
   }.ensuring(res => x.valid && x.toList == old(x).toList && out.valid && out.size == old(out).size && (
-    if res == Errors.ErrCapacity then BigInt(out.size) < BigInt(pos) + pendingRunLength(x, n, run).size
-    else pos < res && res <= out.size && prefix(out, res) == prefix(old(out), pos) ++ pendingRunLength(x, n, run)))
+    if res == Errors.ErrCapacity then BigInt(out.size) < BigInt(pos) + pendingRunLength(x, diff, n, run).size
+    else pos < res && res <= out.size && prefix(out, res) == prefix(old(out), pos) ++ pendingRunLength(x, diff, n, run)))
 
   /** Writes from position pos the run-length encoding (blue book 5.2.3) of x read from its last bit to its first,
     * which is the order in which the encoder applies it to X_t and to the mask changes (5.3.2). Returns the
@@ -354,9 +379,26 @@ object RunLengthEncDecMut {
     StaticChecks.require(x.valid && out.valid)
     require(x.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
     requireWitness(writeRunLengthReversed(Witnesses.bits(8), Witnesses.bits(16), 0))
-    ghostExpr(lemmaPendingAll(x))
-    writeRunLengthFrom(x, x.size, 0, out, pos)
+    ghostExpr {
+      lemmaPendingAll(x, false)
+      unfold(scanned(x.toList, false))
+    }
+    writeRunLengthFrom(x, false, x.size, 0, out, pos)
   }.ensuring(res => x.valid && x.toList == old(x).toList && out.valid && out.size == old(out).size && (
     if res == Errors.ErrCapacity then BigInt(out.size) < BigInt(pos) + runLengthEncode(x.toList.reverse).size
     else pos < res && res <= out.size && prefix(out, res) == prefix(old(out), pos) ++ runLengthEncode(x.toList.reverse)))
+
+  /** Writes the run-length encoding of < x XOR (x << 1) >, computing the differences during the scan
+    * (blue book 5.3.3.2). */
+  @opaque @inlineOnce
+  def writeDifferencesReversed(x: BitArray, out: BitArray, pos: Int): Int = {
+    StaticChecks.require(x.valid && out.valid)
+    require(x.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
+    requireWitness(writeDifferencesReversed(Witnesses.bits(8), Witnesses.bits(16), 0))
+    ghostExpr {
+      lemmaPendingAll(x, true)
+      unfold(scanned(x.toList, true))
+    }
+    writeRunLengthFrom(x, true, x.size, 0, out, pos)
+  }.ensuring(res => written(old(out), out, pos, res, runLengthEncode(xor(x.toList, leftShift(x.toList)).reverse)))
 }

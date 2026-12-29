@@ -156,91 +156,40 @@ object EncoderVectors {
     else Cons(bits.head, suffixDifference(bits.tail, i - 1))
   }.ensuring(res => i + 1 < bits.size || res == bits)
 
-  /** XOR with the next bit is its own inverse. The same step moves the boundary
-    * forward when encoding the mask and backward when restoring it. */
+  /** Restoring bit i, once the bits after it are, moves the boundary back by one. */
   @ghost @opaque @inlineOnce
-  private def lemmaMaskDifferenceStep(bits: List[Boolean], i: BigInt): Unit = {
+  private def lemmaRestoreStep(bits: List[Boolean], i: BigInt): Unit = {
     require(0 <= i && i + 1 < bits.size)
     decreases(i)
     val updated = bits.updated(i, bits(i) != bits(i + 1))
-    unfold(suffixDifference(bits, i))
-    unfold(suffixDifference(updated, i))
     unfold(suffixDifference(bits, i + 1))
-    unfold(suffixDifference(updated, i + 1))
-    if i > 0 then lemmaMaskDifferenceStep(bits.tail, i - 1)
+    unfold(suffixDifference(updated, i))
+    if i > 0 then lemmaRestoreStep(bits.tail, i - 1)
     else unfold(suffixDifference(bits.tail, 0))
-  }.ensuring(_ => {
-    val updated = bits.updated(i, bits(i) != bits(i + 1))
-    suffixDifference(bits, i) == suffixDifference(updated, i + 1) && suffixDifference(bits, i + 1) == suffixDifference(updated, i)
-  })
+  }.ensuring(_ => suffixDifference(bits.updated(i, bits(i) != bits(i + 1)), i) == suffixDifference(bits, i + 1))
 
-  private def xorNext(mask: BitArray, i: Int): Unit = {
-    StaticChecks.require(mask.valid && mask.size <= Layout.MaxF)
-    require(0 <= i && i < mask.size - 1)
-    requireWitness(xorNext(Witnesses.bits(8), 0))
-    ghostExpr {
-      lemmaWidth(mask, mask.size)
-      Utils.compareIntPreservedByToBigInt(i, 0)
-      Utils.additionIntPreservedByToBigInt(i, 1)
-      Utils.compareIntPreservedByToBigInt(i + 1, mask.size)
-      lemmaMaskDifferenceStep(mask.toList, BigInt(i))
-    }
-    mask(i) = mask(i) != mask(i + 1)
-  }.ensuring(_ => mask.valid && mask.size == old(mask).size &&
-    suffixDifference(mask.toList, BigInt(i) + 1) == suffixDifference(old(mask).toList, BigInt(i)) &&
-    suffixDifference(mask.toList, BigInt(i)) == suffixDifference(old(mask).toList, BigInt(i) + 1))
-
-  /** Visit each bit before its right neighbour is overwritten. */
-  @tailrec
-  private def differenceFrom(mask: BitArray, i: Int): Unit = {
-    StaticChecks.require(mask.valid && mask.size <= Layout.MaxF)
-    require(0 <= i && i < mask.size)
-    requireWitness(differenceFrom(Witnesses.bits(8), 0))
-    decreases(mask.size - i)
-    ghostExpr {
-      lemmaWidth(mask, mask.size)
-      Utils.compareIntPreservedByToBigInt(i, 0)
-      Utils.compareIntPreservedByToBigInt(i, mask.size)
-      Utils.additionIntPreservedByToBigInt(i, 1)
-      Utils.compareIntPreservedByToBigInt(i + 1, mask.size)
-    }
-    if i < mask.size - 1 then {
-      xorNext(mask, i)
-      differenceFrom(mask, i + 1)
-    }
-  }.ensuring(_ => mask.valid && mask.size == old(mask).size &&
-    mask.toList == suffixDifference(old(mask).toList, BigInt(i)))
-
-  /** In reverse order the right neighbour has already been restored. */
+  /** Restore the bits before i, from right to left. Bit i and those after it are restored already. */
   @tailrec
   private def restoreFrom(mask: BitArray, i: Int): Unit = {
     StaticChecks.require(mask.valid && mask.size <= Layout.MaxF)
     require(0 <= i && i < mask.size)
     requireWitness(restoreFrom(Witnesses.bits(8), 0))
     decreases(i)
-    ghostExpr {
-      lemmaWidth(mask, mask.size)
-      Utils.compareIntPreservedByToBigInt(i, 0)
-      Utils.compareIntPreservedByToBigInt(i, mask.size)
-    }
     if i > 0 then {
-      ghostExpr(Utils.subtractionIntPreservedByToBigInt(i, 1))
-      xorNext(mask, i - 1)
+      ghostExpr {
+        lemmaWidth(mask, mask.size)
+        Utils.compareIntPreservedByToBigInt(i, mask.size)
+        Utils.compareIntPreservedByToBigInt(i, 0)
+        Utils.subtractionIntPreservedByToBigInt(i, 1)
+        lemmaRestoreStep(mask.toList, BigInt(i - 1))
+      }
+      mask(i - 1) = mask(i - 1) != mask(i)
       restoreFrom(mask, i - 1)
     }
   }.ensuring(_ => mask.valid && mask.size == old(mask).size &&
     suffixDifference(mask.toList, 0) == suffixDifference(old(mask).toList, BigInt(i)))
 
-  /** Prepare the mask for the run-length encoding in q_t. */
-  def maskDifference(mask: BitArray): Unit = {
-    StaticChecks.require(mask.valid && 1 <= mask.size && mask.size <= Layout.MaxF)
-    requireWitness(maskDifference(Witnesses.bits(8)))
-    ghostExpr(unfold(suffixDifference(mask.toList, 0)))
-    differenceFrom(mask, 0)
-  }.ensuring(_ => mask.valid && mask.size == old(mask).size &&
-    mask.toList == xor(old(mask).toList, leftShift(old(mask).toList)))
-
-  /** Recover M_t in the same scratch buffer for the input extraction in u_t. */
+  /** Recover the mask from its differences, in place. */
   def restoreMask(mask: BitArray): Unit = {
     StaticChecks.require(mask.valid && 1 <= mask.size && mask.size <= Layout.MaxF)
     requireWitness(restoreMask(Witnesses.bits(8)))

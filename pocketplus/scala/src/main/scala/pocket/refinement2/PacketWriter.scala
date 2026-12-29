@@ -5,7 +5,9 @@ import datastructure.arrays.BitArray
 import pocket.ListLemmas.lemmaPrefixAfterOverwrite
 import pocket.PocketImperative.{Errors, Layout, allZeroFrom, copyBitsFrom, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
-import pocket.imperative.RunLengthEncDecMut.{prefix, writeBit, writeBits, writeCount, writeRunLengthReversed, written}
+import pocket.imperative.RunLengthEncDecMut.{
+  prefix, writeBit, writeBits, writeCount, writeDifferencesReversed, writeRunLengthReversed, written
+}
 import pocket.specification.{Encoder, EncoderState, RoundTripProof}
 import pocket.specification.BitVectors.{leftShift, not, or, xor}
 import pocket.specification.EncDecUtils.isAllZero
@@ -19,6 +21,51 @@ import stainless.proof.check
 /** Write the fields of o_t in order (blue book 5.3). The mask and x are scratch
   * vectors in natural order. Only the RLE and BE scans change the bit order. */
 object PacketWriter {
+  /** A packet prefix written from bit zero, or a capacity error. */
+  @ghost @pure @inline
+  private def emitted(out: BitArray, n: Int, expected: List[Boolean]): Boolean = {
+    require(out.valid)
+    if n == Errors.ErrCapacity then expected.size > BigInt(out.size)
+    else 0 <= n && n <= out.size && prefix(out, n) == expected && BigInt(n) == expected.size
+  }
+
+  /** A component written at the previous cursor extends the prefix. A capacity
+    * error propagates because adding the next field cannot shorten the packet. */
+  @ghost @opaque @inlineOnce
+  private def lemmaAppendField(out: BitArray, pos: Int, end: Int, before: List[Boolean], field: List[Boolean]): Unit = {
+    require(out.valid)
+    require(if pos == Errors.ErrCapacity then end == pos && before.size > BigInt(out.size)
+            else 0 <= pos && BigInt(pos) == before.size &&
+              (if end == Errors.ErrCapacity then BigInt(pos) + field.size > BigInt(out.size)
+               else pos <= end && end <= out.size && prefix(out, end) == before ++ field))
+    requireWitness(lemmaAppendField(bits(8), 0, Errors.ErrCapacity, Nil[Boolean](), List.fill(9)(false)))
+    if end >= 0 then assert(prefix(out, end).size == BigInt(end))
+    else assert((before ++ field).size == before.size + field.size)
+  }.ensuring(_ => emitted(out, end, before ++ field))
+
+  @ghost @pure @inline
+  private def optional(present: Boolean, bit: Boolean): List[Boolean] =
+    if present then List(bit) else Nil[Boolean]()
+
+  /** Append a flag that may be absent. As in the functions below, `before` is the packet up to pos,
+    * and an earlier capacity error passes through. */
+  @opaque @inlineOnce
+  private def writeFlag(out: BitArray, pos: Int, present: Boolean, bit: Boolean, @ghost before: List[Boolean]): Int = {
+    StaticChecks.require(out.valid && emitted(out, pos, before))
+    requireWitness(writeFlag(bits(8), Errors.ErrCapacity, true, false, List.fill(9)(false)))
+    ghostExpr {
+      ListSpecs.rightUnitAppend(before)
+      assert((before ++ List(bit)).size == before.size + 1)
+    }
+    if pos < 0 || !present then pos
+    else if pos == out.size then Errors.ErrCapacity
+    else {
+      writeBit(out, pos, bit)
+      ghostExpr(check(prefix(out, pos + 1) == before ++ List(bit)))
+      pos + 1
+    }
+  }.ensuring(res => out.valid && out.size == old(out).size && emitted(out, res, before ++ optional(present, bit)))
+
   /** Copy the uncompressed input after COUNT(F). */
   @opaque @inlineOnce
   private def writeRaw(input: BitArray, out: BitArray, pos: Int): Int = {
@@ -58,69 +105,32 @@ object PacketWriter {
     }
   }.ensuring(res => written(old(out), out, pos, res, input.toList))
 
-  /** Temporarily replace the mask with its differences for the RLE scan.
-    * The same scratch buffer holds the mask again for the payload. */
-  @opaque @inlineOnce
-  private def writeDifferences(mask: BitArray, out: BitArray, pos: Int): Int = {
-    StaticChecks.require(mask.valid && out.valid)
-    require(1 <= mask.size && mask.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
-    requireWitness(writeDifferences(bits(8), bits(16), 0))
-    ghostExpr {
-      lemmaWidth(mask, mask.size)
-      compareIntPreservedByToBigInt(mask.size, Layout.MaxF)
-      RoundTripProof.lemmaMaskFromDiff(mask.toList)
-    }
-    @ghost val width = mask.size
-    @ghost val original = mask.toList
-    EncoderVectors.maskDifference(mask)
-    ghostExpr(assert(mask.toList == xor(original, leftShift(original))))
-    val end = writeRunLengthReversed(mask, out, pos)
-    EncoderVectors.restoreMask(mask)
-    ghostExpr(check(mask.valid && mask.size == width && mask.toList == original))
-    end
-  }.ensuring(res => mask.valid && mask.size == old(mask).size && mask.toList == old(mask).toList &&
-    written(old(out), out, pos, res, runLengthEncode(xor(mask.toList, leftShift(mask.toList)).reverse)))
-
-  /** A successful field prefix leaves exactly the suffix to write. If the prefix
-    * did not fit, neither does the whole field. */
-  @ghost @opaque @inlineOnce
-  private def lemmaFieldPrefix(out: BitArray, pos: Int, next: Int, before: List[Boolean],
-                               first: List[Boolean], rest: List[Boolean], field: List[Boolean]): Unit = {
-    require(out.valid && 0 <= pos && before.size == BigInt(pos) && field == first ++ rest)
-    require(if next == Errors.ErrCapacity then BigInt(pos) + first.size > BigInt(out.size)
-            else pos <= next && next <= out.size && prefix(out, next) == before ++ first)
-    requireWitness(lemmaFieldPrefix(bits(8), 0, Errors.ErrCapacity, Nil[Boolean](),
-      List.fill(9)(false), Nil[Boolean](), List.fill(9)(false)))
-    ListSpecs.appendAssoc(before, first, rest)
-    if next >= 0 then assert(prefix(out, next).size == BigInt(next))
-  }.ensuring(_ =>
-    if next == Errors.ErrCapacity then BigInt(pos) + field.size > BigInt(out.size)
-    else pos <= next && next <= out.size && BigInt(next) + rest.size == BigInt(pos) + field.size &&
-      prefix(out, next) ++ rest == before ++ field)
-
   /** q_t is absent when d_t is set. Otherwise its first bit indicates
     * whether the mask follows. */
   @opaque @inlineOnce
-  private def writeMask(mask: BitArray, dt: Boolean, ft: Boolean, out: BitArray, pos: Int): Int = {
-    StaticChecks.require(mask.valid && out.valid)
-    require(1 <= mask.size && mask.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
-    requireWitness(writeMask(bits(8), false, true, bits(16), 0))
-    @ghost val before = prefix(out, pos)
+  private def writeMask(mask: BitArray, dt: Boolean, ft: Boolean, out: BitArray, pos: Int, @ghost before: List[Boolean]): Int = {
+    StaticChecks.require(mask.valid && out.valid && emitted(out, pos, before))
+    require(1 <= mask.size && mask.size <= Layout.MaxF)
+    requireWitness(writeMask(bits(8), false, true, bits(8), Errors.ErrCapacity, List.fill(9)(false)))
     ghostExpr {
       lemmaWidth(mask, mask.size)
       compareIntPreservedByToBigInt(mask.size, Layout.MaxF)
-      unfold(maskField(mask.toList, dt, ft))
     }
-    val next = writeFlag(out, pos, !dt, ft)
-    ghostExpr {
-      if !dt && ft then {
+    val next = writeFlag(out, pos, !dt, ft, before)
+    if dt || !ft then {
+      ghostExpr(check(maskField(mask.toList, dt, ft) == optional(!dt, ft)))
+      next
+    } else {
+      val end = if next < 0 then next else writeDifferencesReversed(mask, out, next)
+      ghostExpr {
         val diffs = runLengthEncode(xor(mask.toList, leftShift(mask.toList)).reverse)
-        lemmaFieldPrefix(out, pos, next, before, List(true), diffs, maskField(mask.toList, dt, ft))
+        lemmaAppendField(out, next, end, before ++ List(true), diffs)
+        ListSpecs.appendAssoc(before, List(true), diffs)
+        check(emitted(out, end, before ++ maskField(mask.toList, dt, ft)))
       }
+      end
     }
-    if next < 0 || dt || !ft then next else writeDifferences(mask, out, next)
-  }.ensuring(res => mask.valid && mask.size == old(mask).size && mask.toList == old(mask).toList &&
-    written(old(out), out, pos, res, maskField(mask.toList, dt, ft)))
+  }.ensuring(res => out.valid && out.size == old(out).size && emitted(out, res, before ++ maskField(mask.toList, dt, ft)))
 
   @ghost @pure
   private def maskField(mask: List[Boolean], dt: Boolean, ft: Boolean): List[Boolean] = {
@@ -130,34 +140,15 @@ object PacketWriter {
     else List(false)
   }
 
-  @opaque @inlineOnce
-  private def writeCountedInput(input: BitArray, out: BitArray, pos: Int): Int = {
-    StaticChecks.require(input.valid && out.valid)
-    require(1 <= input.size && input.size <= Layout.MaxF && 0 <= pos && pos <= out.size)
-    requireWitness(writeCountedInput(bits(8), bits(16), 0))
-    ghostExpr {
-      lemmaWidth(input, input.size)
-      compareIntPreservedByToBigInt(input.size, 1)
-      compareIntPreservedByToBigInt(input.size, Layout.MaxF)
-    }
-    @ghost val before = prefix(out, pos)
-    val next = writeCount(out, pos, input.size)
-    ghostExpr {
-      val count = countEncode(input.toList.size)
-      lemmaFieldPrefix(out, pos, next, before, count, input.toList, count ++ input.toList)
-    }
-    if next < 0 then next else writeRaw(input, out, next)
-  }.ensuring(res => written(old(out), out, pos, res, countEncode(input.toList.size) ++ input.toList))
-
   /** u_t carries either the full input with its bit count, or just the bits selected
     * by the mask, widened by X_t when c_t is set. */
   @opaque @inlineOnce
   private def writePayload(input: BitArray, mask: BitArray, x: BitArray, dt: Boolean, rt: Boolean,
-                           includeX: Boolean, out: BitArray, pos: Int): Int = {
-    StaticChecks.require(input.valid && mask.valid && x.valid && out.valid)
+                           includeX: Boolean, out: BitArray, pos: Int, @ghost before: List[Boolean]): Int = {
+    StaticChecks.require(input.valid && mask.valid && x.valid && out.valid && emitted(out, pos, before))
     require(1 <= input.size && input.size <= Layout.MaxF && mask.size == input.size && x.size == input.size)
-    require(0 <= pos && pos <= out.size && !(dt && rt))
-    requireWitness(writePayload(bits(8), bits(8), bits(8), false, true, false, bits(16), 0))
+    require(!(dt && rt))
+    requireWitness(writePayload(bits(8), bits(8), bits(8), false, true, false, bits(8), Errors.ErrCapacity, List.fill(9)(false)))
     ghostExpr {
       lemmaWidth(input, input.size)
       lemmaWidth(mask, input.size)
@@ -165,19 +156,32 @@ object PacketWriter {
       compareIntPreservedByToBigInt(input.size, 1)
       compareIntPreservedByToBigInt(input.size, Layout.MaxF)
     }
-    @ghost val before = prefix(out, pos)
-    val next = writeFlag(out, pos, !dt, rt)
-    ghostExpr {
-      val selected = bitExtractionFunction(input.toList, if includeX then or(x.toList, mask.toList) else mask.toList)
-      val data = if rt then countEncode(input.toList.size) ++ input.toList else selected
-      if rt then ListSpecs.appendAssoc(List(true), countEncode(input.toList.size), input.toList)
-      lemmaFieldPrefix(out, pos, next, before, optional(!dt, rt), data,
-        payload(input.toList, mask.toList, x.toList, dt, rt, includeX))
+    val next = writeFlag(out, pos, !dt, rt, before)
+    @ghost val start = before ++ optional(!dt, rt)
+    if rt then {
+      @ghost val count = countEncode(input.toList.size)
+      val afterCount = if next < 0 then next else writeCount(out, next, input.size)
+      ghostExpr(lemmaAppendField(out, next, afterCount, start, count))
+      val end = if afterCount < 0 then afterCount else writeRaw(input, out, afterCount)
+      ghostExpr {
+        lemmaAppendField(out, afterCount, end, start ++ count, input.toList)
+        ListSpecs.appendAssoc(before, List(true), count)
+        ListSpecs.appendAssoc(before, List(true) ++ count, input.toList)
+        check(emitted(out, end, before ++ payload(input.toList, mask.toList, x.toList, dt, rt, includeX)))
+      }
+      end
+    } else {
+      val end = if next < 0 then next else Extraction.writeInput(input, mask, x, includeX, out, next)
+      ghostExpr {
+        val selected = bitExtractionFunction(input.toList, if includeX then or(x.toList, mask.toList) else mask.toList)
+        lemmaAppendField(out, next, end, start, selected)
+        if dt then ListSpecs.rightUnitAppend(before) else ListSpecs.appendAssoc(before, List(false), selected)
+        check(emitted(out, end, before ++ payload(input.toList, mask.toList, x.toList, dt, rt, includeX)))
+      }
+      end
     }
-    if next < 0 then next
-    else if rt then writeCountedInput(input, out, next)
-    else Extraction.writeInput(input, mask, x, includeX, out, next)
-  }.ensuring(res => written(old(out), out, pos, res, payload(input.toList, mask.toList, x.toList, dt, rt, includeX)))
+  }.ensuring(res => out.valid && out.size == old(out).size &&
+    emitted(out, res, before ++ payload(input.toList, mask.toList, x.toList, dt, rt, includeX)))
 
   @ghost @pure
   private def payload(input: List[Boolean], mask: List[Boolean], x: List[Boolean],
@@ -188,25 +192,6 @@ object PacketWriter {
     else if rt then List(true) ++ countEncode(input.size) ++ input
     else List(false) ++ selected
   }
-
-  @ghost @pure @inline
-  private def optional(present: Boolean, bit: Boolean): List[Boolean] =
-    if present then List(bit) else Nil[Boolean]()
-
-  @opaque @inlineOnce
-  private def writeFlag(out: BitArray, pos: Int, present: Boolean, bit: Boolean): Int = {
-    StaticChecks.require(out.valid)
-    require(0 <= pos && pos <= out.size)
-    requireWitness(writeFlag(bits(8), 0, true, false))
-    if !present then {
-      ghostExpr(ListSpecs.rightUnitAppend(prefix(out, pos)))
-      pos
-    } else if pos == out.size then Errors.ErrCapacity
-    else {
-      writeBit(out, pos, bit)
-      pos + 1
-    }
-  }.ensuring(res => written(old(out), out, pos, res, optional(present, bit)))
 
   /** X_t is read backwards, followed by V_t on four bits. */
   @opaque @inlineOnce
@@ -261,28 +246,6 @@ object PacketWriter {
       kt ++ optional(sendY, repeated) ++ List(dt)
   }
 
-  /** A packet prefix written from bit zero, or a capacity error. */
-  @ghost @pure @inline
-  private def emitted(out: BitArray, n: Int, expected: List[Boolean]): Boolean = {
-    require(out.valid)
-    if n == Errors.ErrCapacity then expected.size > BigInt(out.size)
-    else 0 <= n && n <= out.size && prefix(out, n) == expected && BigInt(n) == expected.size
-  }
-
-  /** A component written at the previous cursor extends the prefix. A capacity
-    * error propagates because adding the next field cannot shorten the packet. */
-  @ghost @opaque @inlineOnce
-  private def lemmaAppendField(out: BitArray, pos: Int, end: Int, before: List[Boolean], field: List[Boolean]): Unit = {
-    require(out.valid)
-    require(if pos == Errors.ErrCapacity then end == pos && before.size > BigInt(out.size)
-            else 0 <= pos && BigInt(pos) == before.size &&
-              (if end == Errors.ErrCapacity then BigInt(pos) + field.size > BigInt(out.size)
-               else pos <= end && end <= out.size && prefix(out, end) == before ++ field))
-    requireWitness(lemmaAppendField(bits(8), 0, Errors.ErrCapacity, Nil[Boolean](), List.fill(9)(false)))
-    if end >= 0 then assert(prefix(out, end).size == BigInt(end))
-    else assert((before ++ field).size == before.size + field.size)
-  }.ensuring(_ => emitted(out, end, before ++ field))
-
   /** Write e_t, k_t, c_t and d_t after X_t and V_t. The c_t bit is present
     * exactly when we send y_t. */
   @opaque @inlineOnce
@@ -304,8 +267,7 @@ object PacketWriter {
     @ghost val kt = if sendY then bitExtractionFunction(not(mask.toList).reverse, x.toList.reverse) else Nil[Boolean]()
     @ghost val xk = xe ++ kt
     val v = writeXV(x, vt, out)
-    val e = if v < 0 then v else writeFlag(out, v, sendE, sendY)
-    ghostExpr(lemmaAppendField(out, v, e, xv, optional(sendE, sendY)))
+    val e = writeFlag(out, v, sendE, sendY, xv)
     ghostExpr {
       if !sendY then {
         ListSpecs.rightUnitAppend(xe)
@@ -314,11 +276,8 @@ object PacketWriter {
     }
     val k = if e < 0 || !sendY then e else Extraction.writeY(mask, x, out, e)
     ghostExpr(lemmaAppendField(out, e, k, xe, kt))
-    val c = if k < 0 then k else writeFlag(out, k, sendY, repeated)
-    ghostExpr(lemmaAppendField(out, k, c, xk, optional(sendY, repeated)))
-    val end = if c < 0 then c else writeFlag(out, c, true, dt)
-    ghostExpr(lemmaAppendField(out, c, end, xk ++ optional(sendY, repeated), List(dt)))
-    end
+    val c = writeFlag(out, k, sendY, repeated, xk)
+    writeFlag(out, c, true, dt, xk ++ optional(sendY, repeated))
   }.ensuring(res => out.valid && out.size == old(out).size && emitted(out, res,
     header(mask.toList, x.toList, BigInt(vt), sendE, sendY, repeated, dt)))
 
@@ -371,26 +330,19 @@ object PacketWriter {
     val sendE = vt != 0 && !allZeroFrom(x, 0)
     val sendY = sendE && !Extraction.zeroY(mask, x)
     val dt = !ft && !rt
-    @ghost val original = mask.toList
     ghostExpr {
       assert(dt == Encoder.compDt(ft, rt))
-      assert(sendY == (sendE && !isAllZero(bitExtractionFunction(not(original).reverse, x.toList.reverse))))
+      assert(sendY == (sendE && !isAllZero(bitExtractionFunction(not(mask.toList).reverse, x.toList.reverse))))
       assert(sendE == (BigInt(vt) != 0 && !isAllZero(x.toList.reverse)))
       unfold(packet(input.toList, mask.toList, x.toList, BigInt(vt), repeated, ft, rt))
     }
     @ghost val ht = header(mask.toList, x.toList, BigInt(vt), sendE, sendY, repeated, dt)
     @ghost val qt = maskField(mask.toList, dt, ft)
-    @ghost val ut = payload(input.toList, original, x.toList, dt, rt, sendY && repeated)
-    ghostExpr(assert(ht ++ qt ++ ut == packet(input.toList, original, x.toList, BigInt(vt), repeated, ft, rt)))
+    @ghost val ut = payload(input.toList, mask.toList, x.toList, dt, rt, sendY && repeated)
+    ghostExpr(assert(ht ++ qt ++ ut == packet(input.toList, mask.toList, x.toList, BigInt(vt), repeated, ft, rt)))
     val h = writeHeader(mask, x, vt, sendE, sendY, repeated, dt, out)
-    val q = if h < 0 then h else writeMask(mask, dt, ft, out, h)
-    ghostExpr {
-      assert(mask.toList == original)
-      lemmaAppendField(out, h, q, ht, qt)
-    }
-    val end = if q < 0 then q else writePayload(input, mask, x, dt, rt, sendY && repeated, out, q)
-    ghostExpr(lemmaAppendField(out, q, end, ht ++ qt, ut))
-    end
-  }.ensuring(res => mask.valid && mask.size == old(mask).size &&
-    out.valid && out.size == old(out).size && emitted(out, res, packet(input.toList, old(mask).toList, x.toList, BigInt(vt), repeated, ft, rt)))
+    val q = writeMask(mask, dt, ft, out, h, ht)
+    writePayload(input, mask, x, dt, rt, sendY && repeated, out, q, ht ++ qt)
+  }.ensuring(res => out.valid && out.size == old(out).size && emitted(out, res,
+    packet(input.toList, mask.toList, x.toList, BigInt(vt), repeated, ft, rt)))
 }

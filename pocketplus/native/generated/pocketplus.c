@@ -57,14 +57,12 @@ static STAINLESS_FUNC_PURE int32_t countSize(BitArray* packet, int32_t pos);
 static STAINLESS_FUNC_PURE int32_t countWidth(int32_t a);
 static STAINLESS_FUNC_PURE int32_t declaredSize(BitArray* packet, int32_t pos);
 static int32_t decode(R2DecoderState* st, BitArray* packet, BitArray* out, bool padded);
-static void differenceFrom(BitArray* mask, int32_t i);
 static STAINLESS_FUNC_PURE int32_t historySize(int32_t t, int32_t bound);
 static void includeRecent(BitArray* history, int32_t head, int32_t n, int32_t r, BitArray* xt);
 static void includeSlot(BitArray* history, int32_t pos, BitArray* xt, int32_t i);
 static STAINLESS_FUNC_PURE int32_t isize_uint32(array_uint32* thiss);
 static STAINLESS_FUNC_PURE int32_t leadingZeros(BitArray* packet, int32_t pos, int32_t seen);
 static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n);
-static void maskDifference(BitArray* mask);
 static STAINLESS_FUNC_PURE int32_t nextTime(int32_t t);
 static void preview(bool started, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* nextMask, BitArray* change);
 static STAINLESS_FUNC_PURE int32_t previous(int32_t head);
@@ -85,6 +83,7 @@ static STAINLESS_FUNC_PURE bool repeated(uint16_t bits, int32_t n, int32_t i, in
 static STAINLESS_FUNC_PURE bool repeatedMask(uint16_t bits, int32_t n, bool pt, int32_t vt);
 static void restoreFrom(BitArray* mask, int32_t i);
 static void restoreMask(BitArray* mask);
+static STAINLESS_FUNC_PURE bool scannedBit(BitArray* x, bool diff, int32_t i);
 static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss);
 static STAINLESS_FUNC_PURE int32_t skipZeros(uint16_t bits, int32_t n, int32_t i);
 static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change, bool commit);
@@ -94,8 +93,7 @@ static void writeBit(BitArray* out, int32_t pos, bool b);
 static void writeBits(BitArray* out, int32_t pos, int32_t value, int32_t n);
 static void writeBitsFrom(BitArray* out, int32_t pos, int32_t rem, int32_t k, int32_t half);
 static int32_t writeCount(BitArray* out, int32_t pos, int32_t a);
-static int32_t writeCountedInput(BitArray* input, BitArray* out, int32_t pos);
-static int32_t writeDifferences(BitArray* mask, BitArray* out, int32_t pos);
+static int32_t writeDifferencesReversed(BitArray* x, BitArray* out, int32_t pos);
 static int32_t writeFlag(BitArray* out, int32_t pos, bool present, bool bit);
 static int32_t writeHeader(BitArray* mask, BitArray* x, int32_t vt, bool sendE, bool sendY, bool repeated_1, bool dt, BitArray* out);
 static int32_t writeInput(BitArray* input, BitArray* mask, BitArray* x, bool includeX, BitArray* out, int32_t pos);
@@ -104,12 +102,11 @@ static int32_t writeMask(BitArray* mask, bool dt, bool ft, BitArray* out, int32_
 static int32_t writePacket(BitArray* input, BitArray* mask, BitArray* x, int32_t vt, bool repeated_1, bool ft, bool rt, BitArray* out);
 static int32_t writePayload(BitArray* input, BitArray* mask, BitArray* x, bool dt, bool rt, bool includeX, BitArray* out, int32_t pos);
 static int32_t writeRaw(BitArray* input, BitArray* out, int32_t pos);
-static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray* out, int32_t pos);
+static int32_t writeRunLengthFrom(BitArray* x, bool diff, int32_t n, int32_t run, BitArray* out, int32_t pos);
 static int32_t writeSelected(BitArray* out, int32_t pos, bool selected, bool bit);
 static int32_t writeXV(BitArray* x, int32_t vt, BitArray* out);
 static int32_t writeY(BitArray* mask, BitArray* x, BitArray* out, int32_t pos);
 static int32_t writeYFrom(BitArray* mask, BitArray* x, int32_t i, BitArray* out, int32_t pos);
-static void xorNext(BitArray* mask, int32_t i);
 static STAINLESS_FUNC_PURE bool zeroY(BitArray* mask, BitArray* x);
 static STAINLESS_FUNC_PURE bool zeroYFrom(BitArray* mask, BitArray* x, int32_t i);
 
@@ -521,22 +518,6 @@ void decoderInit(R2DecoderState* st) {
     st->unknownInputs = 0;
 }
 
-static void differenceFrom(BitArray* mask, int32_t i) {
-    BitArray* mask_1 = mask;
-    int32_t i_4 = i;
-    while (true) {
-        if (i_4 < size(mask_1) - 1) {
-            xorNext(mask_1, i_4);
-            BitArray* mask_1_0 = mask_1;
-            int32_t i_4_0 = i_4 + 1;
-            mask_1 = mask_1_0;
-            i_4 = i_4_0;
-            continue;
-        }
-        return;
-    }
-}
-
 int32_t encodeStep(R2EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out) {
     assert((size(input) == st->f));
     assert((0 <= robustnessT && robustnessT <= MaxR));
@@ -605,18 +586,18 @@ static void includeSlot(BitArray* history, int32_t pos, BitArray* xt, int32_t i)
     BitArray* history_1 = history;
     int32_t pos_5 = pos;
     BitArray* xt_1 = xt;
-    int32_t i_5 = i;
+    int32_t i_4 = i;
     while (true) {
-        if (i_5 < size(xt_1) && pos_5 < size(history_1)) {
-            BitArray_update(xt_1, i_5, apply(history_1, pos_5) || apply(xt_1, i_5));
+        if (i_4 < size(xt_1) && pos_5 < size(history_1)) {
+            BitArray_update(xt_1, i_4, apply(history_1, pos_5) || apply(xt_1, i_4));
             BitArray* history_1_0 = history_1;
             int32_t pos_5_0 = pos_5 + 1;
             BitArray* xt_1_0 = xt_1;
-            int32_t i_5_0 = i_5 + 1;
+            int32_t i_4_0 = i_4 + 1;
             history_1 = history_1_0;
             pos_5 = pos_5_0;
             xt_1 = xt_1_0;
-            i_5 = i_5_0;
+            i_4 = i_4_0;
             continue;
         }
         return;
@@ -674,10 +655,6 @@ static STAINLESS_FUNC_PURE int32_t log2Floor(int32_t n) {
     } else {
         return 15;
     }
-}
-
-static void maskDifference(BitArray* mask) {
-    differenceFrom(mask, 0);
 }
 
 STAINLESS_FUNC_PURE int32_t maxOutputBits(int32_t f) {
@@ -879,25 +856,25 @@ static void readVector(BitArray* src, int32_t pos, BitArray* base, bool toggle, 
 static STAINLESS_FUNC_PURE bool repeated(uint16_t bits, int32_t n, int32_t i, int32_t limit, bool seen) {
     uint16_t bits_1 = bits;
     int32_t n_3 = n;
-    int32_t i_6 = i;
+    int32_t i_5 = i;
     int32_t limit_0 = limit;
     bool seen_1 = seen;
     while (true) {
-        if (i_6 >= n_3 || i_6 == limit_0) {
+        if (i_5 >= n_3 || i_5 == limit_0) {
             return false;
         } else {
-            bool flag = at(bits_1, i_6);
+            bool flag = at(bits_1, i_5);
             if (seen_1 && flag) {
                 return true;
             } else {
                 uint16_t bits_1_0 = bits_1;
                 int32_t n_3_0 = n_3;
-                int32_t i_6_0 = i_6 + 1;
+                int32_t i_5_0 = i_5 + 1;
                 int32_t limit_0_0 = limit_0;
                 bool seen_1_0 = seen_1 || flag;
                 bits_1 = bits_1_0;
                 n_3 = n_3_0;
-                i_6 = i_6_0;
+                i_5 = i_5_0;
                 limit_0 = limit_0_0;
                 seen_1 = seen_1_0;
                 continue;
@@ -911,23 +888,23 @@ static STAINLESS_FUNC_PURE bool repeatedMask(uint16_t bits, int32_t n, bool pt, 
 }
 
 static void restoreFrom(BitArray* mask, int32_t i) {
-    BitArray* mask_2 = mask;
-    int32_t i_7 = i;
-    while (true) {
-        if (i_7 > 0) {
-            xorNext(mask_2, i_7 - 1);
-            BitArray* mask_2_0 = mask_2;
-            int32_t i_7_0 = i_7 - 1;
-            mask_2 = mask_2_0;
-            i_7 = i_7_0;
-            continue;
-        }
-        return;
+    BitArray* mask_1 = mask;
+    int32_t i_6 = i;
+    while (i_6 > 0) {
+        BitArray_update(mask_1, i_6 - 1, apply(mask_1, i_6 - 1) != apply(mask_1, i_6));
+        BitArray* mask_1_0 = mask_1;
+        int32_t i_6_0 = i_6 - 1;
+        mask_1 = mask_1_0;
+        i_6 = i_6_0;
     }
 }
 
 static void restoreMask(BitArray* mask) {
     restoreFrom(mask, size(mask) - 1);
+}
+
+static STAINLESS_FUNC_PURE bool scannedBit(BitArray* x, bool diff, int32_t i) {
+    return apply(x, i) != ((diff && i + 1 < size(x)) && apply(x, i + 1));
 }
 
 static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss) {
@@ -937,31 +914,31 @@ static STAINLESS_FUNC_PURE int32_t size(BitArray* thiss) {
 static STAINLESS_FUNC_PURE int32_t skipZeros(uint16_t bits, int32_t n, int32_t i) {
     uint16_t bits_2 = bits;
     int32_t n_4 = n;
-    int32_t i_8 = i;
-    while (i_8 < n_4 && at(bits_2, i_8)) {
+    int32_t i_7 = i;
+    while (i_7 < n_4 && at(bits_2, i_7)) {
         uint16_t bits_2_0 = bits_2;
         int32_t n_4_0 = n_4;
-        int32_t i_8_0 = i_8 + 1;
+        int32_t i_7_0 = i_7 + 1;
         bits_2 = bits_2_0;
         n_4 = n_4_0;
-        i_8 = i_8_0;
+        i_7 = i_7_0;
     }
-    return i_8;
+    return i_7;
 }
 
 static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mask, BitArray* input, bool pt, BitArray* change, bool commit) {
-    int32_t i_9 = i;
+    int32_t i_8 = i;
     BitArray* last_0 = last;
     BitArray* build_0 = build;
-    BitArray* mask_3 = mask;
+    BitArray* mask_2 = mask;
     BitArray* input_0 = input;
     bool pt_0 = pt;
     BitArray* change_0 = change;
     bool commit_0 = commit;
     while (true) {
-        if (i_9 < size(input_0)) {
-            bool diff = apply(input_0, i_9) != apply(last_0, i_9);
-            bool b = (commit_0 && !pt_0) && (diff || apply(build_0, i_9));
+        if (i_8 < size(input_0)) {
+            bool diff = apply(input_0, i_8) != apply(last_0, i_8);
+            bool b = (commit_0 && !pt_0) && (diff || apply(build_0, i_8));
             bool m;
             bool norm_1 = diff;
             if (norm_1) {
@@ -969,30 +946,30 @@ static void updateFrom(int32_t i, BitArray* last, BitArray* build, BitArray* mas
             } else {
                 bool norm_0;
                 if (pt_0) {
-                    norm_0 = apply(build_0, i_9);
+                    norm_0 = apply(build_0, i_8);
                 } else {
-                    norm_0 = apply(mask_3, i_9);
+                    norm_0 = apply(mask_2, i_8);
                 }
                 bool norm_2 = norm_0;
                 m = norm_2;
             }
-            BitArray_update(change_0, i_9, m != apply(mask_3, i_9));
+            BitArray_update(change_0, i_8, m != apply(mask_2, i_8));
             if (commit_0) {
-                BitArray_update(build_0, i_9, b);
+                BitArray_update(build_0, i_8, b);
             }
-            BitArray_update(mask_3, i_9, m);
-            int32_t i_9_0 = i_9 + 1;
+            BitArray_update(mask_2, i_8, m);
+            int32_t i_8_0 = i_8 + 1;
             BitArray* last_0_0 = last_0;
             BitArray* build_0_0 = build_0;
-            BitArray* mask_3_0 = mask_3;
+            BitArray* mask_2_0 = mask_2;
             BitArray* input_0_0 = input_0;
             bool pt_0_0 = pt_0;
             BitArray* change_0_0 = change_0;
             bool commit_0_0 = commit_0;
-            i_9 = i_9_0;
+            i_8 = i_8_0;
             last_0 = last_0_0;
             build_0 = build_0_0;
-            mask_3 = mask_3_0;
+            mask_2 = mask_2_0;
             input_0 = input_0_0;
             pt_0 = pt_0_0;
             change_0 = change_0_0;
@@ -1087,24 +1064,12 @@ static int32_t writeCount(BitArray* out, int32_t pos, int32_t a) {
     }
 }
 
-static int32_t writeCountedInput(BitArray* input, BitArray* out, int32_t pos) {
-    int32_t next = writeCount(out, pos, size(input));
-    if (next < 0) {
-        return next;
-    } else {
-        return writeRaw(input, out, next);
-    }
-}
-
-static int32_t writeDifferences(BitArray* mask, BitArray* out, int32_t pos) {
-    maskDifference(mask);
-    int32_t end = writeRunLengthReversed(mask, out, pos);
-    restoreMask(mask);
-    return end;
+static int32_t writeDifferencesReversed(BitArray* x, BitArray* out, int32_t pos) {
+    return writeRunLengthFrom(x, true, size(x), 0, out, pos);
 }
 
 static int32_t writeFlag(BitArray* out, int32_t pos, bool present, bool bit) {
-    if (!present) {
+    if (pos < 0 || !present) {
         return pos;
     } else if (pos == size(out)) {
         return ErrCapacity;
@@ -1116,31 +1081,15 @@ static int32_t writeFlag(BitArray* out, int32_t pos, bool present, bool bit) {
 
 static int32_t writeHeader(BitArray* mask, BitArray* x, int32_t vt, bool sendE, bool sendY, bool repeated_1, bool dt, BitArray* out) {
     int32_t v = writeXV(x, vt, out);
-    int32_t e;
-    if (v < 0) {
-        e = v;
-    } else {
-        e = writeFlag(out, v, sendE, sendY);
-    }
+    int32_t e = writeFlag(out, v, sendE, sendY);
     int32_t k;
     if (e < 0 || !sendY) {
         k = e;
     } else {
         k = writeY(mask, x, out, e);
     }
-    int32_t c;
-    if (k < 0) {
-        c = k;
-    } else {
-        c = writeFlag(out, k, sendY, repeated_1);
-    }
-    int32_t end;
-    if (c < 0) {
-        end = c;
-    } else {
-        end = writeFlag(out, c, true, dt);
-    }
-    return end;
+    int32_t c = writeFlag(out, k, sendY, repeated_1);
+    return writeFlag(out, c, true, dt);
 }
 
 static int32_t writeInput(BitArray* input, BitArray* mask, BitArray* x, bool includeX, BitArray* out, int32_t pos) {
@@ -1149,7 +1098,7 @@ static int32_t writeInput(BitArray* input, BitArray* mask, BitArray* x, bool inc
 
 static int32_t writeInputFrom(BitArray* input, BitArray* mask, BitArray* x, bool includeX, int32_t n, BitArray* out, int32_t pos) {
     BitArray* input_1 = input;
-    BitArray* mask_4 = mask;
+    BitArray* mask_3 = mask;
     BitArray* x_1 = x;
     bool includeX_1 = includeX;
     int32_t n_5 = n;
@@ -1160,19 +1109,19 @@ static int32_t writeInputFrom(BitArray* input, BitArray* mask, BitArray* x, bool
             return pos_8;
         } else {
             int32_t i = n_5 - 1;
-            int32_t next = writeSelected(out_4, pos_8, apply(mask_4, i) || includeX_1 && apply(x_1, i), apply(input_1, i));
+            int32_t next = writeSelected(out_4, pos_8, apply(mask_3, i) || includeX_1 && apply(x_1, i), apply(input_1, i));
             if (next < 0) {
                 return next;
             } else {
                 BitArray* input_1_0 = input_1;
-                BitArray* mask_4_0 = mask_4;
+                BitArray* mask_3_0 = mask_3;
                 BitArray* x_1_0 = x_1;
                 bool includeX_1_0 = includeX_1;
                 int32_t n_5_0 = i;
                 BitArray* out_4_0 = out_4;
                 int32_t pos_8_0 = next;
                 input_1 = input_1_0;
-                mask_4 = mask_4_0;
+                mask_3 = mask_3_0;
                 x_1 = x_1_0;
                 includeX_1 = includeX_1_0;
                 n_5 = n_5_0;
@@ -1186,10 +1135,16 @@ static int32_t writeInputFrom(BitArray* input, BitArray* mask, BitArray* x, bool
 
 static int32_t writeMask(BitArray* mask, bool dt, bool ft, BitArray* out, int32_t pos) {
     int32_t next = writeFlag(out, pos, !dt, ft);
-    if ((next < 0 || dt) || !ft) {
+    if (dt || !ft) {
         return next;
     } else {
-        return writeDifferences(mask, out, next);
+        int32_t end;
+        if (next < 0) {
+            end = next;
+        } else {
+            end = writeDifferencesReversed(mask, out, next);
+        }
+        return end;
     }
 }
 
@@ -1198,29 +1153,34 @@ static int32_t writePacket(BitArray* input, BitArray* mask, BitArray* x, int32_t
     bool sendY = sendE && !zeroY(mask, x);
     bool dt = !ft && !rt;
     int32_t h = writeHeader(mask, x, vt, sendE, sendY, repeated_1, dt, out);
-    int32_t q;
-    if (h < 0) {
-        q = h;
-    } else {
-        q = writeMask(mask, dt, ft, out, h);
-    }
-    int32_t end;
-    if (q < 0) {
-        end = q;
-    } else {
-        end = writePayload(input, mask, x, dt, rt, sendY && repeated_1, out, q);
-    }
-    return end;
+    int32_t q = writeMask(mask, dt, ft, out, h);
+    return writePayload(input, mask, x, dt, rt, sendY && repeated_1, out, q);
 }
 
 static int32_t writePayload(BitArray* input, BitArray* mask, BitArray* x, bool dt, bool rt, bool includeX, BitArray* out, int32_t pos) {
     int32_t next = writeFlag(out, pos, !dt, rt);
-    if (next < 0) {
-        return next;
-    } else if (rt) {
-        return writeCountedInput(input, out, next);
+    if (rt) {
+        int32_t afterCount;
+        if (next < 0) {
+            afterCount = next;
+        } else {
+            afterCount = writeCount(out, next, size(input));
+        }
+        int32_t end;
+        if (afterCount < 0) {
+            end = afterCount;
+        } else {
+            end = writeRaw(input, out, afterCount);
+        }
+        return end;
     } else {
-        return writeInput(input, mask, x, includeX, out, next);
+        int32_t end_1;
+        if (next < 0) {
+            end_1 = next;
+        } else {
+            end_1 = writeInput(input, mask, x, includeX, out, next);
+        }
+        return end_1;
     }
 }
 
@@ -1233,8 +1193,9 @@ static int32_t writeRaw(BitArray* input, BitArray* out, int32_t pos) {
     }
 }
 
-static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray* out, int32_t pos) {
+static int32_t writeRunLengthFrom(BitArray* x, bool diff, int32_t n, int32_t run, BitArray* out, int32_t pos) {
     BitArray* x_2 = x;
+    bool diff_0 = diff;
     int32_t n_6 = n;
     int32_t run_0 = run;
     BitArray* out_5 = out;
@@ -1248,17 +1209,19 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
                 writeBit(out_5, pos_9 + 1, false);
                 return pos_9 + 2;
             }
-        } else if (apply(x_2, n_6 - 1)) {
+        } else if (scannedBit(x_2, diff_0, n_6 - 1)) {
             int32_t next = writeCount(out_5, pos_9, run_0 + 1);
             if (next < 0) {
                 return next;
             } else {
                 BitArray* x_2_0 = x_2;
+                bool diff_0_0 = diff_0;
                 int32_t n_6_0 = n_6 - 1;
                 int32_t run_0_0 = 0;
                 BitArray* out_5_0 = out_5;
                 int32_t pos_9_0 = next;
                 x_2 = x_2_0;
+                diff_0 = diff_0_0;
                 n_6 = n_6_0;
                 run_0 = run_0_0;
                 out_5 = out_5_0;
@@ -1267,11 +1230,13 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
             }
         } else {
             BitArray* x_2_1 = x_2;
+            bool diff_0_1 = diff_0;
             int32_t n_6_1 = n_6 - 1;
             int32_t run_0_1 = run_0 + 1;
             BitArray* out_5_1 = out_5;
             int32_t pos_9_1 = pos_9;
             x_2 = x_2_1;
+            diff_0 = diff_0_1;
             n_6 = n_6_1;
             run_0 = run_0_1;
             out_5 = out_5_1;
@@ -1283,7 +1248,7 @@ static int32_t writeRunLengthFrom(BitArray* x, int32_t n, int32_t run, BitArray*
 
 int32_t writeRunLengthReversed(BitArray* x, BitArray* out, int32_t pos) {
     assert(((size(x) <= MaxF && 0 <= pos) && pos <= size(out)));
-    return writeRunLengthFrom(x, size(x), 0, out, pos);
+    return writeRunLengthFrom(x, false, size(x), 0, out, pos);
 }
 
 static int32_t writeSelected(BitArray* out, int32_t pos, bool selected, bool bit) {
@@ -1316,27 +1281,27 @@ static int32_t writeY(BitArray* mask, BitArray* x, BitArray* out, int32_t pos) {
 }
 
 static int32_t writeYFrom(BitArray* mask, BitArray* x, int32_t i, BitArray* out, int32_t pos) {
-    BitArray* mask_5 = mask;
+    BitArray* mask_4 = mask;
     BitArray* x_3 = x;
-    int32_t i_10 = i;
+    int32_t i_9 = i;
     BitArray* out_6 = out;
     int32_t pos_10 = pos;
     while (true) {
-        if (i_10 >= size(x_3)) {
+        if (i_9 >= size(x_3)) {
             return pos_10;
         } else {
-            int32_t next = writeSelected(out_6, pos_10, apply(x_3, i_10), !apply(mask_5, i_10));
+            int32_t next = writeSelected(out_6, pos_10, apply(x_3, i_9), !apply(mask_4, i_9));
             if (next < 0) {
                 return next;
             } else {
-                BitArray* mask_5_0 = mask_5;
+                BitArray* mask_4_0 = mask_4;
                 BitArray* x_3_0 = x_3;
-                int32_t i_10_0 = i_10 + 1;
+                int32_t i_9_0 = i_9 + 1;
                 BitArray* out_6_0 = out_6;
                 int32_t pos_10_0 = next;
-                mask_5 = mask_5_0;
+                mask_4 = mask_4_0;
                 x_3 = x_3_0;
-                i_10 = i_10_0;
+                i_9 = i_9_0;
                 out_6 = out_6_0;
                 pos_10 = pos_10_0;
                 continue;
@@ -1345,30 +1310,26 @@ static int32_t writeYFrom(BitArray* mask, BitArray* x, int32_t i, BitArray* out,
     }
 }
 
-static void xorNext(BitArray* mask, int32_t i) {
-    BitArray_update(mask, i, apply(mask, i) != apply(mask, i + 1));
-}
-
 static STAINLESS_FUNC_PURE bool zeroY(BitArray* mask, BitArray* x) {
     return zeroYFrom(mask, x, 0);
 }
 
 static STAINLESS_FUNC_PURE bool zeroYFrom(BitArray* mask, BitArray* x, int32_t i) {
-    BitArray* mask_6 = mask;
+    BitArray* mask_5 = mask;
     BitArray* x_4 = x;
-    int32_t i_11 = i;
+    int32_t i_10 = i;
     while (true) {
-        if (i_11 >= size(x_4)) {
+        if (i_10 >= size(x_4)) {
             return true;
-        } else if (apply(x_4, i_11) && !apply(mask_6, i_11)) {
+        } else if (apply(x_4, i_10) && !apply(mask_5, i_10)) {
             return false;
         } else {
-            BitArray* mask_6_0 = mask_6;
+            BitArray* mask_5_0 = mask_5;
             BitArray* x_4_0 = x_4;
-            int32_t i_11_0 = i_11 + 1;
-            mask_6 = mask_6_0;
+            int32_t i_10_0 = i_10 + 1;
+            mask_5 = mask_5_0;
             x_4 = x_4_0;
-            i_11 = i_11_0;
+            i_10 = i_10_0;
             continue;
         }
     }
