@@ -51,9 +51,9 @@ object R2Decoder {
     if missed < Layout.LossSaturation then missed + 1 else missed
   }.ensuring(res => 1 <= res && res <= Layout.LossSaturation && BigInt(res) == R1Decoder.missOne(BigInt(missed)))
 
-  /** The vector of this time step does not arrive, or its packet is rejected for good. The decoder keeps I and M, and
-    * remembers that they are one step older. Without this call for each such vector, the next packets
-    * could decode to a wrong vector. */
+  /** The packet of this time step does not arrive. The decoder keeps I and M, and remembers that they are one step
+    * older. Without this call for each lost packet, the next ones could decode to a wrong vector. A packet
+    * that decodeStep or decodePacket rejects is counted by them. */
   @cCode.`export`
   def packetLost(st: R2DecoderState): Unit = {
     requireWitness(packetLost(R2DecoderState.witness()))
@@ -150,7 +150,12 @@ object R2Decoder {
       }
     }
     if n < 0 || (padded && !validPadding(packet, n)) then {
-      ghostExpr(check(result.isEmpty))
+      ghostExpr {
+        check(result.isEmpty && R2DecoderState.r1View(st) == before)
+        check(R1Decoder.stepWithLoss(before, Some(packet.toList), !padded) == R1Decoder.stepWithLoss(before, None[List[Boolean]](), true))
+      }
+      packetLost(st)
+      ghostExpr(check(R2DecoderState.r1View(st) == R1Decoder.stepWithLoss(before, Some(packet.toList), !padded)._2))
       Errors.ErrMalformed
     } else {
       @ghost val h = Decoder.readHeader(before.st.f, before.st.mtMinusOne, packet.toList).get
@@ -169,8 +174,12 @@ object R2Decoder {
           case None() => (None[List[Boolean]](), R1DecoderStateWithLoss(before.st, R1Decoder.missOne(before.missed)))
         }))
       }
-      if missed < 0 then missed
-      else {
+      if missed < 0 then {
+        ghostExpr(check(R2DecoderState.r1View(st) == before))
+        packetLost(st)
+        ghostExpr(check(R2DecoderState.r1View(st) == R1Decoder.stepWithLoss(before, Some(packet.toList), !padded)._2))
+        missed
+      } else {
         advanceDecoder(st, out, missed)
         ghostExpr(check(R2DecoderState.r1View(st) == R1DecoderStateWithLoss(next, BigInt(missed))))
         n
@@ -179,8 +188,8 @@ object R2Decoder {
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, padded))
 
   /** Decode one vector at the front of packet. Return its length in bits, leaving
-    * the suffix unrestricted. ErrMalformed and ErrNotGuaranteed do not advance the decoder:
-    * either retry, or count the vector as missed with packetLost. */
+    * the suffix unrestricted. A packet rejected with ErrMalformed or ErrNotGuaranteed
+    * counts as missed, as with packetLost. */
   @cCode.`export`
   def decodeStep(st: R2DecoderState, packet: BitArray, out: BitArray): Int = {
     StaticChecks.require(packet.valid && out.valid)

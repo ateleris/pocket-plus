@@ -243,13 +243,14 @@ until all checks pass.
 
 Both postconditions are [`R2DecoderProof.agrees`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderProof.scala).
 It compares the call with the specification in the table, which decides whether the bits
-form a packet, and with `R1Decoder.stepWithLoss`, which decides whether to accept it.
+form a packet, and with `R1Decoder.stepWithLoss`, which decides whether to accept it. The view
+of the new state is always the next state of `stepWithLoss`, and the clock advances.
 
-| Result | Meaning | Decoder after the call |
-| --- | --- | --- |
-| `n > 0` | `stepWithLoss` accepts the packet. `n` is its length in bits, `out` holds the input vector. | The next state of `stepWithLoss`, and the clock advances |
-| `ErrMalformed` | The specification rejects the bits. | Unchanged |
-| `ErrNotGuaranteed` | The bits form a packet, but `R1Decoder.missedAfter` rejects it. | Unchanged |
+| Result | Meaning |
+| --- | --- |
+| `n > 0` | `stepWithLoss` accepts the packet. `n` is its length in bits, `out` holds the input vector. |
+| `ErrMalformed` | The specification rejects the bits. The packet counts as missed. |
+| `ErrNotGuaranteed` | The bits form a packet, but `R1Decoder.missedAfter` rejects it. The packet counts as missed. |
 
 Dropping `n` bits from the packet gives the suffix returned by the specification.
 The packet is preserved in every case.
@@ -257,8 +258,8 @@ The packet is preserved in every case.
 ### Lost packets in the second refinement
 
 `R2Decoder.packetLost` is `stepWithLoss` on a lost packet. An application calls it once for
-each packet that does not arrive, or that it gives up after an error. A rejection followed
-by `packetLost` gives the state that `stepWithLoss` returns on a rejection.
+each packet that does not arrive. A rejected packet needs no call: as in V0 and V1, the
+decoder counts it as missed itself.
 
 The rule needs more of the packet than Iₜ and Mₜ: Vₜ, fₜ, rₜ, and whether the mask given
 by hₜ is compatible with the full mask of qₜ. `readFields` leaves these in a

@@ -162,7 +162,8 @@ class Decompressor:
 
     def decompress(self, packet: bytes, packet_bits: int):
         """Decodes the output vector at the front of the first packet_bits bits of packet (packed
-        MSB first). Returns (reconstructed_bits, bits_consumed)."""
+        MSB first). Returns (reconstructed_bits, bits_consumed). A packet that is rejected raises
+        ValueError and counts as missed."""
         return self._decode(packet, packet_bits, padded=False)
 
     def decompress_packet(self, packet: bytes):
@@ -173,8 +174,8 @@ class Decompressor:
         return self._decode(packet, 8 * len(packet), padded=True)
 
     def packet_lost(self):
-        """Counts the packet of this time step as lost, or as given up after an error. Without this
-        call the next vectors can be wrong."""
+        """Counts the packet of this time step as lost. Without this call for each packet that does not
+        arrive, the next vectors can be wrong. A packet that is rejected is counted already."""
         _lib.pp_packet_lost(self._h)
 
     def _decode(self, packet: bytes, packet_bits: int, *, padded: bool):

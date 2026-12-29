@@ -238,14 +238,7 @@ object R2RoundTripProof {
       })
   })
 
-  /** For the decoder, a rejected packet that is given up is a lost one. */
-  @ghost @opaque @inlineOnce
-  private def lemmaRejectedIsLost(s: R1DecoderStateWithLoss, packet: List[Boolean]): Unit = {
-    require(R1Decoder.stepWithLoss(s, Some(packet), true)._1.isEmpty)
-    requireWitness(lemmaRejectedIsLost(R1DecoderStateWithLoss(R1DecoderState(1, List(false), List(false)), 0), Nil()))
-  }.ensuring(_ => R1Decoder.stepWithLoss(s, Some(packet), true) == R1Decoder.stepWithLoss(s, None[List[Boolean]](), true))
-
-  /** Decode the packet of one time step, or None if it is lost. A rejected packet is given up. */
+  /** Decode the packet of one time step, or None if it is lost. */
   private def receiveOne(st: R2DecoderState, received: Option[List[Boolean]], out: BitArray): Option[List[Boolean]] = {
     StaticChecks.require(out.valid && out.size == st.f && receivedFit(List(received), BigInt(MaxBits)))
     requireWitness(receiveOne(R2DecoderState.witness(), None(), bits(8)))
@@ -266,10 +259,9 @@ object R2RoundTripProof {
           Some(it)
         } else {
           ghostExpr {
-            check(R1Decoder.stepWithLoss(before, Some(sent), true)._1.isEmpty && R2DecoderState.r1View(st) == before)
-            lemmaRejectedIsLost(before, sent)
+            val (decoded, next) = R1Decoder.stepWithLoss(before, Some(sent), true)
+            check(decoded.isEmpty && R2DecoderState.r1View(st) == next)
           }
-          R2Decoder.packetLost(st)
           None[List[Boolean]]()
         }
       case None() =>

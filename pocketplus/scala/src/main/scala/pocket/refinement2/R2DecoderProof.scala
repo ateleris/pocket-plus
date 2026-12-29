@@ -28,10 +28,9 @@ object R2DecoderProof {
     if padded then Decoder.decodePacket(state, packet) else Decoder.decodePrefix(state, packet)
   }
 
-  /** The contract of both entry points. The step accepts the packet exactly when R1Decoder.stepWithLoss does. It
-    * then gives the same input vector and next state, and returns the length of the output vector. A rejected
-    * packet leaves the R1 view and the clock unchanged, so that the caller can retry; packetLost then
-    * gives the state of stepWithLoss. ErrMalformed tells that the packet does not decode at all. */
+  /** The contract of both entry points: one step of R1Decoder.stepWithLoss, on a packet that is accepted or
+    * rejected. An accepted packet gives its input vector and the length of the output vector. ErrMalformed tells that
+    * the packet does not decode at all, ErrNotGuaranteed that too many vectors were missed before it. */
   @ghost @pure @inline
   def agrees(before: R2DecoderState, st: R2DecoderState, packet: BitArray, out: BitArray,
              n: Int, padded: Boolean): Boolean = {
@@ -40,10 +39,10 @@ object R2DecoderProof {
     before.lemmaInvariant()
     val parsed = expected(r1View(before).st, before.t, packet.toList, padded)
     val (decoded, next) = R1Decoder.stepWithLoss(r1View(before), Some(packet.toList), !padded)
-    out.valid && out.size == st.f && st.f == before.f &&
-      (n == Errors.ErrMalformed) == parsed.isEmpty && (n < 0) == decoded.isEmpty &&
-      (if n < 0 then (n == Errors.ErrMalformed || n == Errors.ErrNotGuaranteed) && st.t == before.t && r1View(st) == r1View(before)
-       else n > 0 && n <= packet.size && decoded == Some(out.toList) && st.t == nextTime(before.t) && r1View(st) == next &&
+    out.valid && out.size == st.f && st.f == before.f && st.t == nextTime(before.t) && r1View(st) == next &&
+      (n == Errors.ErrMalformed) == parsed.isEmpty &&
+      (if n < 0 then (n == Errors.ErrMalformed || n == Errors.ErrNotGuaranteed) && decoded.isEmpty
+       else n > 0 && n <= packet.size && decoded == Some(out.toList) &&
          (parsed match {
            case Some((_, _, suffix)) => suffix == packet.toList.drop(BigInt(n)) && BigInt(n) + suffix.size == packet.toList.size
            case None() => false

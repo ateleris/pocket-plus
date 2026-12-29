@@ -102,14 +102,14 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
 - For a byte-delimited packet use `pp_decompress_packet` (Python `Decompressor.decompress_packet`).
   It checks that at most seven bits remain and that they are all zero. For a stream use
   `pp_decompress` (Python `Decompressor.decompress`). It accepts any suffix. Both return the
-  number of bits consumed, excluding padding, and leave the decoder state unchanged on error.
+  number of bits consumed, excluding padding.
 - **Lost packets** (green book 3.3.4). Call `pp_packet_lost` (Python `Decompressor.packet_lost`) once
-  for each packet that does not arrive, or that is given up after an error. After at most V_t >= R_t
-  losses in a row, the packet of step t decodes as if nothing was lost. After more, or at the start,
-  the decoder rejects each packet whose vector is not guaranteed, with `PP_ERR_NOT_GUARANTEED` or,
-  if it does not even parse with the old mask, `PP_ERR_MALFORMED`. A packet that carries the full
-  mask and the raw input (f_t = r_t = 1) synchronises the decoder again. The caller has to detect
-  the losses: without the calls, the decoder can return a wrong vector.
+  for each packet that does not arrive. After at most V_t >= R_t losses in a row, the packet of step t
+  decodes as if nothing was lost. After more, or at the start, the decoder rejects each packet whose
+  vector is not guaranteed, with `PP_ERR_NOT_GUARANTEED` or, if it does not even parse with the old
+  mask, `PP_ERR_MALFORMED`. A rejected packet counts as missed without another call. A packet that
+  carries the full mask and the raw input (f_t = r_t = 1) synchronises the decoder again. The caller
+  has to detect the losses: without the calls, the decoder can return a wrong vector.
 - The codec API the DLL exports (`pp_compressor_create`, `pp_compress`, `pp_decompressor_create`,
   `pp_decompress`, …) is hand-written in `native/src/pp_shim.c` around the entry points in
   `pocket.refinement2`. It allocates the state buffers once per stream, checks every argument

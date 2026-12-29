@@ -32,22 +32,33 @@ def test_padding_checked_before_commit():
     assert len(second) == 17
     padded = pocketplus.pack_bits(second)
     nonzero = padded[:-1] + bytes([padded[-1] | 1])
-    decoder = pocketplus.Decompressor(8)
-    assert decoder.decompress_packet(pocketplus.pack_bits(first)) == ([False] * 8, len(first))
-    for malformed in (b"", padded[:-1], nonzero, padded + b"\x00"):
-        with pytest.raises(ValueError, match=f"error {_native.ERR_MALFORMED}"):
-            decoder.decompress_packet(malformed)
     unchanged_encoder = pocketplus.Compressor(8)
     unchanged_encoder.compress([False] * 8, 0, False, True, True)
     unchanged = unchanged_encoder.compress([False] * 8, 0, False, False, False)
-    assert decoder.decompress(pocketplus.pack_bits(unchanged), len(unchanged)) == ([False] * 8, len(unchanged))
+    for malformed in (b"", padded[:-1], nonzero, padded + b"\x00"):
+        # A rejected packet counts as missed. Both packets above have V_1 = 1, so they still decode
+        # after one rejection, but not after two.
+        for packet, vector in ((unchanged, [False] * 8), (second, changed)):
+            for rejections in (1, 2):
+                decoder = pocketplus.Decompressor(8)
+                assert decoder.decompress_packet(pocketplus.pack_bits(first)) == ([False] * 8, len(first))
+                for _ in range(rejections):
+                    with pytest.raises(ValueError, match=f"error {_native.ERR_MALFORMED}"):
+                        decoder.decompress_packet(malformed)
+                if rejections == 1:
+                    assert decoder.decompress(pocketplus.pack_bits(packet), len(packet)) == (vector, len(packet))
+                else:
+                    with pytest.raises(ValueError, match=f"error {_native.ERR_NOT_GUARANTEED}"):
+                        decoder.decompress(pocketplus.pack_bits(packet), len(packet))
 
     # The prefix interface deliberately ignores the suffix. A fresh decoder
     # reading the padded packet must reconstruct the same bits.
     check = pocketplus.Decompressor(8)
     check.decompress_packet(pocketplus.pack_bits(first))
     assert check.decompress(nonzero, 24) == (changed, len(second))
-    assert decoder.decompress_packet(padded) == (changed, len(second))
+    check = pocketplus.Decompressor(8)
+    check.decompress_packet(pocketplus.pack_bits(first))
+    assert check.decompress_packet(padded) == (changed, len(second))
 
 
 def test_selection_widened_without_f_t():
@@ -142,8 +153,7 @@ def _decode_with_losses(n, packets, lost, *, padded):
             assert used == len(packet)
             result.append(vector)
         except ValueError as error:
-            assert str(error).endswith(REJECTIONS)
-            decoder.packet_lost()
+            assert str(error).endswith(REJECTIONS)  # and the packet counts as missed
             result.append(REJECTED)
     return result
 
@@ -183,8 +193,8 @@ def test_any_losses_never_give_a_wrong_vector(n, rate):
 
 
 def test_one_loss_too_many():
-    # After R_t = 1 loss, X_t still covers the lost change. After 2, the packet is rejected and the
-    # state does not change, until a packet carries the full mask and the raw input.
+    # After R_t = 1 loss, X_t still covers the lost change. After 2, the packet is rejected, until one
+    # carries the full mask and the raw input.
     vectors = [[False] * 8] * 2 + [[True] + [False] * 7] + [[False] * 8] * 5
     encoder = pocketplus.Compressor(8)
     packets = [encoder.compress(v, 1, False, t < 2, t < 2) for t, v in enumerate(vectors)]
@@ -195,14 +205,12 @@ def test_one_loss_too_many():
     decoder.packet_lost()
     decoder.packet_lost()
     # The bit changed in both lost packets, so V_4 = R_4 = 1.
-    for _ in range(2):
-        with pytest.raises(ValueError, match=f"error {_native.ERR_NOT_GUARANTEED}"):
-            decoder.decompress(pocketplus.pack_bits(packets[4]), len(packets[4]))
+    with pytest.raises(ValueError, match=f"error {_native.ERR_NOT_GUARANTEED}"):
+        decoder.decompress(pocketplus.pack_bits(packets[4]), len(packets[4]))
     full = encoder.compress(vectors[0], 1, False, True, True)
     data = pocketplus.pack_bits(full)
-    # Packets 4 to 7 are missed too. If the decoder is not told, it relies on V_8 = 4 and finds that
-    # the two masks of the packet do not agree.
-    decoder.packet_lost()
+    # The rejected packet counts as missed, and packets 5 to 7 are lost too. If the decoder is not told
+    # about these, it relies on V_8 = 4 and finds that the two masks of the packet do not agree.
     with pytest.raises(ValueError, match=f"error {_native.ERR_NOT_GUARANTEED}"):
         decoder.decompress(data, len(full))
     for _ in range(3):

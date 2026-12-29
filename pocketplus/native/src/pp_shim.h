@@ -74,20 +74,22 @@ PP_API int32_t       pp_compress(PPCompressor* c, const uint8_t* input, int32_t 
 PP_API PPDecompressor* pp_decompressor_create(int32_t f);
 PP_API void            pp_decompressor_free(PPDecompressor* d);
 /* Decodes the output vector at the front of packet, of (packet_bits + 7) / 8 bytes, and writes I_t
-   into out. Returns the number of bits consumed, or a negative error code with the state unchanged:
-   after PP_ERR_MALFORMED or PP_ERR_NOT_GUARANTEED, call pp_packet_lost to go on with the next packet.
-   After too many losses a good packet can give either error.
+   into out. Returns the number of bits consumed, or a negative error code. A packet rejected with
+   PP_ERR_MALFORMED or PP_ERR_NOT_GUARANTEED counts as missed: go on with the next packet, without
+   calling pp_packet_lost for this one. After too many losses a good packet can give either error.
+   The other errors leave the state unchanged: correct the call, or skip the packet with
+   pp_packet_lost. Do not pass a packet before all of it has arrived.
    This prefix operation accepts any trailing bits, so packet can be the whole rest of a stream: it
    reads at most pp_compress_output_capacity_bits(f) bits. */
 PP_API int32_t         pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                                      uint8_t* out);
 
-/* Tells the decoder that the packet of this time step is lost, or given up after an error. */
+/* Tells the decoder that the packet of this time step did not arrive. */
 PP_API void            pp_packet_lost(PPDecompressor* d);
 
 /* Decode one byte-delimited packet. packet_bits must be a multiple of eight. Return the number
    of bits consumed, excluding zero padding. Reject nonzero padding or more than seven spare
-   bits with PP_ERR_MALFORMED. An error leaves the decoder state unchanged. */
+   bits with PP_ERR_MALFORMED. Errors have the same effect as for pp_decompress. */
 PP_API int32_t         pp_decompress_packet(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                                             uint8_t* out);
 

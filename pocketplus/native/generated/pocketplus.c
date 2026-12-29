@@ -126,8 +126,8 @@ static const int32_t HistoryVectors = 7;
 static const int32_t MaxF = 65535;
 static const int32_t TSaturation = 16;
 static const int32_t ErrMalformed = -2;
-static const int32_t ErrNotGuaranteed = -5;
 static const int32_t LossSaturation = 16;
+static const int32_t ErrNotGuaranteed = -5;
 static const int32_t MaxR = 7;
 static const int32_t ErrCapacity = -1;
 
@@ -525,10 +525,12 @@ static STAINLESS_FUNC_PURE int32_t declaredSize(BitArray* packet, int32_t pos) {
 static int32_t decode(R2DecoderState* st, BitArray* packet, BitArray* out, bool padded) {
     int32_t n = readFields(packet, &st->lastInput, &st->mask, &st->xt, &st->sentMask, out, &st->header);
     if (n < 0 || padded && !validPadding(packet, n)) {
+        packetLost(st);
         return ErrMalformed;
     } else {
         int32_t missed = missedAfter(&st->header, &st->xt, st->missed);
         if (missed < 0) {
+            packetLost(st);
             return missed;
         } else {
             advanceDecoder(st, out, missed);
