@@ -2,8 +2,8 @@ package pocket.refinement2
 
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaDropCons, lemmaDropDrop}
-import pocket.PocketImperative.{Errors, Layout, allZeroFrom, lemmaWidth}
+import pocket.ListLemmas.lemmaDropDrop
+import pocket.PocketImperative.{Errors, Layout, allZeroFrom, lemmaNextBit, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
 import pocket.imperative.CountReader.{countSize, readBits, readCountKnownSize}
 import pocket.imperative.RunLengthReader.readRunLengthReversed
@@ -61,12 +61,7 @@ object PacketReader {
     require(0 <= pos && pos <= packet.size && (!present || pos < packet.size))
     requireWitness(readFlag(bits(8), 0, true))
     if present && pos < packet.size then {
-      ghostExpr {
-        lemmaRoom(packet, pos, 1)
-        compareIntPreservedByToBigInt(pos, 0)
-        compareIntPreservedByToBigInt(pos, packet.size)
-        lemmaDropCons(packet.toList, BigInt(pos))
-      }
+      ghostExpr(lemmaNextBit(packet, pos))
       packet(pos)
     } else false
   }.ensuring(res => {

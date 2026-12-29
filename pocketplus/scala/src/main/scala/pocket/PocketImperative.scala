@@ -89,6 +89,19 @@ object PocketImperative {
     requireWitness(lemmaWidth(Witnesses.bits(8), 8))
   }.ensuring(_ => bits.toList.size == BigInt(f) && bits._size == BigInt(f))
 
+  /** Reading one bit leaves the suffix at the next cursor position. */
+  @ghost @inlineOnce @opaque
+  def lemmaNextBit(bits: BitArray, pos: Int): Unit = {
+    require(bits.valid && 0 <= pos && pos < bits.size)
+    requireWitness(lemmaNextBit(Witnesses.bits(8), 0))
+    lemmaWidth(bits, bits.size)
+    Utils.compareIntPreservedByToBigInt(pos, 0)
+    Utils.compareIntPreservedByToBigInt(pos, bits.size)
+    Utils.additionIntPreservedByToBigInt(pos, 1)
+    ListLemmas.lemmaDropCons(bits.toList, BigInt(pos))
+  }.ensuring(_ => BigInt(pos + 1) == BigInt(pos) + 1 &&
+    bits.toList.drop(BigInt(pos)) == Cons(bits(pos), bits.toList.drop(BigInt(pos + 1))))
+
   /** Copy src from bit i onwards to dst starting at pos. Bits outside the range are unchanged. */
   @tailrec
   def copyBitsFrom(dst: BitArray, pos: Int, src: BitArray, i: Int): Unit = {
@@ -105,16 +118,9 @@ object PocketImperative {
     if i < src.size && pos < dst.size then {
       val bit = src(i)
       ghostExpr {
-        assert(src.size - (i + 1) < src.size - i)
-        assert(pos + 1 <= size - (src.size - (i + 1)))
+        lemmaNextBit(src, i)
         Utils.compareIntPreservedByToBigInt(pos, Int.MaxValue)
-        Utils.compareIntPreservedByToBigInt(i, Int.MaxValue)
-        Utils.compareIntPreservedByToBigInt(i, src.size)
-        assert(BigInt(i) < src.toList.size)
         Utils.additionIntPreservedByToBigInt(pos, 1)
-        Utils.additionIntPreservedByToBigInt(i, 1)
-        ListLemmas.lemmaDropCons(src.toList, BigInt(i))
-        assert(src.toList.drop(BigInt(i)) == Cons(bit, src.toList.drop(BigInt(i + 1))))
         ListLemmas.lemmaOverwriteStep(dst.toList, BigInt(pos), bit, src.toList.drop(BigInt(i + 1)))
       }
       dst(pos) = bit
@@ -163,10 +169,7 @@ object PocketImperative {
     }
     if i >= bits.size then true
     else {
-      ghostExpr {
-        Utils.additionIntPreservedByToBigInt(i, 1)
-        ListLemmas.lemmaDropCons(bits.toList, BigInt(i))
-      }
+      ghostExpr(lemmaNextBit(bits, i))
       if bits(i) then false else allZeroFrom(bits, i + 1)
     }
   }.ensuring(res => res == isAllZero(bits.toList.drop(BigInt(i))))

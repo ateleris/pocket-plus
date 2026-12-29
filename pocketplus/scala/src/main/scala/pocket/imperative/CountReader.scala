@@ -2,13 +2,13 @@ package pocket.imperative
 
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaDropCons, lemmaDropDrop}
+import pocket.ListLemmas.lemmaDropDrop
 import pocket.PocketExecSpecLemmas.lemmaShiftIsPow2
-import pocket.PocketImperative.{Errors, Witnesses, lemmaWidth}
+import pocket.PocketImperative.{Errors, Witnesses, lemmaNextBit, lemmaWidth}
 import pocket.specification.RunLengthEncDec.{countDecode, countDecodePrefix, countDecodeSize, decode5Bits, decodeNBits, numberOfLeadingZeros, pow2}
 import scala.annotation.tailrec
 import stainless.annotation.{ghost, inlineOnce, opaque}
-import stainless.collection.{Cons, List, ListSpecs, Nil}
+import stainless.collection.{Cons, List, Nil}
 import stainless.lang.{BigInt, StaticChecks, decreases, ghost => ghostExpr, requireWitness, unfold}
 import stainless.lang.StaticChecks.Ensuring
 
@@ -55,8 +55,8 @@ object CountReader {
       lemmaWidth(packet, packet.size)
       lemmaFieldBounds(packet.size, pos, n)
       assert((1 << n) == weight + weight)
-      lemmaDropCons(packet.toList, BigInt(pos))
-      val tail = packet.toList.drop(BigInt(pos) + 1).take(BigInt(n) - 1)
+      lemmaNextBit(packet, pos)
+      val tail = packet.toList.drop(BigInt(pos + 1)).take(BigInt(n) - 1)
       assert(packet.toList.drop(BigInt(pos)).take(BigInt(n)) == Cons(bit, tail))
       lemmaDecodeHead(bit, tail, n)
       additionIntPreservedByToBigInt(acc, weight)
@@ -66,10 +66,7 @@ object CountReader {
     ghostExpr(assert(next == (if bit then acc + weight else acc)))
     if n <= 1 || pos >= packet.size - 1 then next
     else {
-      ghostExpr {
-        additionIntPreservedByToBigInt(pos, 1)
-        subtractionIntPreservedByToBigInt(n, 1)
-      }
+      ghostExpr(subtractionIntPreservedByToBigInt(n, 1))
       readFrom(packet, pos + 1, n - 1, next)
     }
   }.ensuring(res => 0 <= res && res <= 67108863 &&
@@ -94,17 +91,6 @@ object CountReader {
     value
   }.ensuring(res => 0 <= res && res <= 67108863 && (n != 4 || res <= 15) &&
     BigInt(res) == decodeNBits(packet.toList.drop(BigInt(pos)).take(BigInt(n))))
-
-  @ghost @inlineOnce @opaque
-  private def lemmaNextBit(packet: BitArray, pos: Int): Unit = {
-    require(packet.valid && 0 <= pos && pos < packet.size)
-    requireWitness(lemmaNextBit(Witnesses.bits(8), 0))
-    lemmaWidth(packet, packet.size)
-    compareIntPreservedByToBigInt(pos, 0)
-    compareIntPreservedByToBigInt(pos, packet.size)
-    additionIntPreservedByToBigInt(pos, 1)
-    lemmaDropCons(packet.toList, BigInt(pos))
-  }.ensuring(_ => packet.toList.drop(BigInt(pos)) == Cons(packet(pos), packet.toList.drop(BigInt(pos + 1))))
 
   @ghost @inlineOnce @opaque
   private def lemmaZeroHead(tail: List[Boolean]): Unit = {
@@ -242,9 +228,7 @@ object CountReader {
   @ghost @opaque @inlineOnce
   private def lemmaCountFields(bits: List[Boolean], n: BigInt): Unit = {
     require(1 <= n && n <= 29 && n <= bits.size && n == countDecodeSize(bits))
-    val (code, rest) = bits.splitAtIndex(n)
-    ListSpecs.appendTakeDrop(code, rest, n)
-    assert(code == bits.take(n) && rest == bits.drop(n))
+    val (code, _) = bits.splitAtIndex(n)
     unfold(countDecodeSize(bits))
     unfold(countDecodePrefix(bits))
     unfold(countDecode(code))

@@ -3,9 +3,9 @@ package pocket.imperative
 import scala.annotation.tailrec
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaDropCons, lemmaDropDrop}
+import pocket.ListLemmas.lemmaDropDrop
 import pocket.PocketExecSpecLemmas.lemmaZerosThenZero
-import pocket.PocketImperative.{Errors, Layout, Witnesses, lemmaWidth}
+import pocket.PocketImperative.{Errors, Layout, Witnesses, lemmaNextBit, lemmaWidth}
 import pocket.specification.ListUtils
 import pocket.specification.RunLengthEncDec.{
   MAX_F, countDecodePrefix, countDecodeSize, lemmaCountDecodeSizeWithoutSuffix,
@@ -120,10 +120,8 @@ object RunLengthReader {
       Errors.ErrMalformed
     } else {
       ghostExpr {
-        additionIntPreservedByToBigInt(pos, 1)
-        lemmaDropCons(packet.toList, BigInt(pos))
-        lemmaDropCons(packet.toList, BigInt(pos) + 1)
-        assert(bits == Cons(packet(pos), Cons(packet(pos + 1), packet.toList.drop(BigInt(pos) + 2))))
+        lemmaNextBit(packet, pos)
+        lemmaNextBit(packet, pos + 1)
       }
       if packet(pos) && !packet(pos + 1) then {
         ghostExpr {

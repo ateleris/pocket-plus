@@ -2,8 +2,8 @@ package pocket.refinement2
 
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.{lemmaDropCons, lemmaOverwritePreservesDisjointSlice, lemmaReadOverwrite, overwrite}
-import pocket.PocketImperative.{Layout, Witnesses, copyBitsFrom, lemmaWidth}
+import pocket.ListLemmas.{lemmaOverwritePreservesDisjointSlice, lemmaReadOverwrite, overwrite}
+import pocket.PocketImperative.{Layout, Witnesses, copyBitsFrom, lemmaNextBit, lemmaWidth}
 import pocket.specification.BitVectors.or
 import scala.annotation.tailrec
 import stainless.annotation.{ghost, inlineOnce, opaque, pure}
@@ -157,8 +157,7 @@ object ChangeHistory {
         compareIntPreservedByToBigInt(i, xt.size)
         compareIntPreservedByToBigInt(pos, history.size)
         additionIntPreservedByToBigInt(i, 1)
-        additionIntPreservedByToBigInt(pos, 1)
-        lemmaDropCons(history.toList, BigInt(pos))
+        lemmaNextBit(history, pos)
         lemmaFinishSlotAfterWrite(xt.toList, BigInt(i), history.toList.drop(BigInt(pos)))
       }
       @ghost val before = xt.toList
