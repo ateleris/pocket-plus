@@ -61,7 +61,12 @@ PP_API int32_t       pp_compress(PPCompressor* c, const uint8_t* input, int32_t 
                                  uint8_t* out, int32_t out_capacity_bits);
 
 /* ---- decompressor ---- */
-/* Starts decoding a stream of f-bit vectors. Returns NULL if f is out of range or allocation fails. */
+/* Starts decoding a stream of f-bit vectors. Returns NULL if f is out of range or allocation fails.
+
+   The decoder does not handle lost packets yet (green book 3.3.4), nor check that the first packet
+   it gets is the first of a stream (green book 3.3.6). Give it every packet in order, from the first
+   one. Otherwise it can return a wrong vector without an error, until it decodes a packet that does
+   not depend on earlier ones: one compressed with both send_mask_flag and uncompressed_flag. */
 PP_API PPDecompressor* pp_decompressor_create(int32_t f);
 PP_API void            pp_decompressor_free(PPDecompressor* d);
 /* Decodes the output vector at the front of packet, of (packet_bits + 7) / 8 bytes, and writes I_t

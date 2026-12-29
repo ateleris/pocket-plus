@@ -103,6 +103,10 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   It checks that at most seven bits remain and that they are all zero. For a stream use
   `pp_decompress` (Python `Decompressor.decompress`). It accepts any suffix. Both return the
   number of bits consumed, excluding padding, and leave the decoder state unchanged on error.
+- The decoder **does not handle lost packets** yet (green book 3.3.4), nor check that the first
+  packet it gets is the first of a stream (green book 3.3.6). Give it every packet in order, from
+  the first one. Otherwise it can return a wrong vector without an error, until it decodes a packet
+  that carries the full mask and the raw input (f_t = r_t = 1).
 - The codec API the DLL exports (`pp_compressor_create`, `pp_compress`, `pp_decompressor_create`,
   `pp_decompress`, …) is hand-written in `native/src/pp_shim.c` around the entry points in
   `pocket.refinement2`. It allocates the state buffers once per stream, checks every argument
