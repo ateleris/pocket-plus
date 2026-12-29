@@ -460,15 +460,6 @@ object PacketReader {
     }
   })
 
-  @ghost @opaque @inlineOnce
-  private def lemmaZeroReverse(xt: List[Boolean]): Unit = {
-    if isAllZero(xt) then RoundTripProof.lemmaIsAllZeroReverse(xt)
-    else if isAllZero(xt.reverse) then {
-      RoundTripProof.lemmaIsAllZeroReverse(xt.reverse)
-      ListSpecs.reverseReverse(xt)
-    }
-  }.ensuring(_ => isAllZero(xt) == isAllZero(xt.reverse))
-
   @opaque @inlineOnce
   def readFields(packet: BitArray, base: BitArray, previous: BitArray, x: BitArray,
                  mask: BitArray, out: BitArray): Int = {
@@ -505,7 +496,7 @@ object PacketReader {
         ghostExpr {
           val xt = runLengthDecode(packet.toList.take(n), base.toList.size)
           check(x.toList == xt.reverse)
-          lemmaZeroReverse(xt)
+          RoundTripProof.lemmaIsAllZeroReverse(xt)
           compareIntPreservedByToBigInt(vt, 0)
           check(hasE == (BigInt(vt) != 0 && !isAllZero(xt)))
           check(expected == afterV(packet.toList.drop(BigInt(pos + 4)), base.toList, previous.toList, x.toList, hasE))

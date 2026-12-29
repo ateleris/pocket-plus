@@ -198,24 +198,12 @@ object PacketWriter {
     StaticChecks.require(out.valid)
     require(0 <= pos && pos <= out.size)
     requireWitness(writeFlag(bits(8), 0, true, false))
-    @ghost val before = prefix(out, pos)
-    @ghost val capacity = out.size
     if !present then {
-      ghostExpr {
-        ListSpecs.rightUnitAppend(before)
-        check(before ++ optional(present, bit) == before)
-      }
+      ghostExpr(ListSpecs.rightUnitAppend(prefix(out, pos)))
       pos
-    } else if pos == out.size then {
-      ghostExpr(check(BigInt(pos) + optional(present, bit).size > BigInt(capacity)))
-      Errors.ErrCapacity
-    } else {
-      ghostExpr(additionIntPreservedByToBigInt(pos, 1))
+    } else if pos == out.size then Errors.ErrCapacity
+    else {
       writeBit(out, pos, bit)
-      ghostExpr {
-        check(out.valid && out.size == capacity && pos + 1 > pos && pos + 1 <= capacity &&
-          prefix(out, pos + 1) == before ++ optional(present, bit))
-      }
       pos + 1
     }
   }.ensuring(res => written(old(out), out, pos, res, optional(present, bit)))
@@ -378,11 +366,7 @@ object PacketWriter {
       compareIntPreservedByToBigInt(input.size, Layout.MaxF)
       compareIntPreservedByToBigInt(vt, 0)
       compareIntPreservedByToBigInt(vt, 15)
-      if isAllZero(x.toList) then RoundTripProof.lemmaIsAllZeroReverse(x.toList)
-      else if isAllZero(x.toList.reverse) then {
-        RoundTripProof.lemmaIsAllZeroReverse(x.toList.reverse)
-        ListSpecs.reverseReverse(x.toList)
-      }
+      RoundTripProof.lemmaIsAllZeroReverse(x.toList)
     }
     val sendE = vt != 0 && !allZeroFrom(x, 0)
     val sendY = sendE && !Extraction.zeroY(mask, x)

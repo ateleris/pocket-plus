@@ -3,10 +3,9 @@ package pocket.imperative
 import scala.annotation.tailrec
 import datastructure.Utils.{additionIntPreservedByToBigInt, compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.ListLemmas.lemmaDropDrop
-import pocket.PocketExecSpecLemmas.lemmaZerosThenZero
+import pocket.ListLemmas.{lemmaAppendCons, lemmaDropDrop}
 import pocket.PocketImperative.{Errors, Layout, Witnesses, lemmaNextBit, lemmaWidth}
-import pocket.specification.ListUtils
+import pocket.specification.{EncDecUtils, ListUtils, RoundTripProof}
 import pocket.specification.RunLengthEncDec.{
   MAX_F, countDecodePrefix, countDecodeSize, lemmaCountDecodeSizeWithoutSuffix,
   runLengthDecode, runLengthEncodingSize
@@ -22,12 +21,10 @@ object RunLengthReader {
   @ghost @inlineOnce @opaque
   private def lemmaReverseZeros(n: BigInt): Unit = {
     require(n >= 0)
-    decreases(n)
-    if n > 0 then {
-      lemmaReverseZeros(n - 1)
-      lemmaZerosThenZero(n - 1, Nil[Boolean]())
-      ListSpecs.rightUnitAppend(List.fill(n)(false))
-    }
+    val zeros = List.fill(n)(false)
+    EncDecUtils.lemmaFillFalseIsAllZero(n)
+    RoundTripProof.lemmaIsAllZeroReverse(zeros)
+    RoundTripProof.lemmaListFillFalseIsAllZero(zeros.reverse)
   }.ensuring(_ => List.fill(n)(false).reverse == List.fill(n)(false))
 
   /** Moving backwards by count positions sets one bit. All skipped bits were
@@ -87,7 +84,7 @@ object RunLengthReader {
       lemmaReverseZeros(count - 1)
       ListSpecs.reverseAppend(zeros, Cons(true, decoded))
       ListSpecs.appendAssoc(Cons(true, decoded).reverse, zeros, suffix)
-      ListSpecs.appendAssoc(decoded.reverse, List(true), zeros ++ suffix)
+      lemmaAppendCons(decoded.reverse, true, zeros ++ suffix)
     }
   }.ensuring(_ => expected(bits, n, pos, suffix) ==
     expected(rest, n - count, pos + width, Cons(true, List.fill(count - 1)(false) ++ suffix)))
@@ -128,7 +125,8 @@ object RunLengthReader {
           additionIntPreservedByToBigInt(pos, 2)
           lemmaReverseZeros(BigInt(n))
           assert(runLengthEncodingSize(bits, BigInt(n)) == 2)
-          assert(runLengthDecode(bits.take(2), BigInt(n)).reverse == List.fill(BigInt(n))(false))
+          assert(bits.take(2) == List(true, false))
+          unfold(runLengthDecode(bits.take(2), BigInt(n)))
           check(result._1 != -1 && result._1 == BigInt(pos + 2) && result._2 == out.toList)
         }
         pos + 2

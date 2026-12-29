@@ -177,27 +177,27 @@ object RoundTripProof {
     }
   }.ensuring(_ => a == b)
 
+  /** A list ending in b is all zero exactly when its prefix is all zero and b is false. */
   @ghost @inlineOnce @opaque
-  def lemmaIsAllZeroAppend(l: List[Boolean]): Unit = {
-    require(isAllZero(l))
+  def lemmaIsAllZeroAppend(l: List[Boolean], b: Boolean): Unit = {
     decreases(l)
     l match {
       case Nil() => ()
-      case Cons(h, t) => lemmaIsAllZeroAppend(t)
+      case Cons(_, t) => lemmaIsAllZeroAppend(t, b)
     }
-  }.ensuring(_ => isAllZero(l :+ false))
+  }.ensuring(_ => isAllZero(l :+ b) == (isAllZero(l) && !b))
 
+  /** The zero test is independent of the order in which the bits are scanned. */
   @ghost @inlineOnce @opaque
   def lemmaIsAllZeroReverse(l: List[Boolean]): Unit = {
-    require(isAllZero(l))
     decreases(l)
     l match {
       case Nil() => ()
       case Cons(h, t) =>
         lemmaIsAllZeroReverse(t)
-        lemmaIsAllZeroAppend(t.reverse)
+        lemmaIsAllZeroAppend(t.reverse, h)
     }
-  }.ensuring(_ => isAllZero(l.reverse))
+  }.ensuring(_ => isAllZero(l) == isAllZero(l.reverse))
 
   @ghost @inlineOnce @opaque
   def lemmaListFillFalseIsAllZero(l: List[Boolean]): Unit = {
