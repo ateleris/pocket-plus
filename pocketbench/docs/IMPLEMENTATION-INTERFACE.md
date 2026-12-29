@@ -138,7 +138,7 @@ F) implements the hook honestly and fails the cases that need it.
 There are two exceptions. The first is pocketplus-scala: the specification's preconditions are
 proven by Stainless, not checked at run time, so its adapter refuses input outside them as not
 representable. The checks are in `pocket.specification.EntryPoints`, next to the specification:
-`initialEncoderState` (F in 1..65535, a mask of F bits) and `encoderStep` (R_t <= 7,
+`initialEncoderState` (F in 1..65535, a mask of F bits) and `encode` (R_t <= 7,
 f_t = r_t = 1 while t <= R_t).
 
 The Scala implementation reads the initial mask `M_0` and each input field `I_t` with
