@@ -2,11 +2,11 @@ package pocket.refinement2
 
 import datastructure.Utils.{compareIntPreservedByToBigInt, subtractionIntPreservedByToBigInt}
 import datastructure.arrays.BitArray
-import pocket.PocketImperative.{Errors, Layout, allZeroFrom, copyBits, lemmaWidth}
+import pocket.PocketImperative.{Errors, allZeroFrom, copyBits, lemmaWidth}
 import pocket.PocketImperative.Witnesses.bits
-import pocket.refinement2.StateRefinement.{decoderView, nextTime}
 import pocket.refinement1.R1DecoderState
-import pocket.specification.{Decoder, DecoderState as SpecDecoderState}
+import pocket.refinement2.Clock.nextTime
+import pocket.specification.{Decoder, DecoderState}
 import pocket.specification.EncDecUtils.{isAllZero, isByteAligned}
 import stainless.annotation.{cCode, ghost, inlineOnce, opaque, pure}
 import stainless.collection.List
@@ -14,49 +14,16 @@ import stainless.lang.{BigInt, None, Option, Some, StaticChecks, ghost => ghostE
 import stainless.lang.StaticChecks.Ensuring
 import stainless.proof.check
 
-/** Mutable decoder state and the corresponding GenC entry points. */
+/** GenC entry points of the decoder. Each one refines its counterpart in Decoder on the compacted state. */
 object R2Decoder {
-  @ghost
-  def decoderInvariant(f: Int, t: Int, lastInput: BitArray, mask: BitArray, unknownMasks: Int, unknownInputs: Int, xt: BitArray, sentMask: BitArray): Boolean = {
-    1 <= f && f <= Layout.MaxF &&
-    0 <= t && t <= Layout.TSaturation &&
-    lastInput.valid && lastInput.size == f &&
-    mask.valid && mask.size == f &&
-    0 <= unknownMasks && unknownMasks <= Layout.LossSaturation &&
-    0 <= unknownInputs && unknownInputs <= Layout.LossSaturation &&
-    xt.valid && xt.size == f &&
-    sentMask.valid && sentMask.size == f
-  }
-
-  /** Decoder state of one stream (green book 3.3.2). F is fixed at creation. */
-  case class DecoderState(
-      f: Int,
-      var t: Int,                        // saturating at Layout.TSaturation
-      lastInput: BitArray,               // I_{t-1}
-      mask: BitArray,                    // M_{t-1}
-      var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
-      var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
-      xt: BitArray,                      // scratch: X_t
-      sentMask: BitArray                 // scratch: reconstructed M_t, kept apart until the checks pass (green book 3.3.3.2)
-  ) {
-    StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
-
-    @ghost
-    @inlineOnce
-    def lemmaInvariant(): Unit = {}.ensuring(_ => decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
-  }
-
-  def witnessState(): DecoderState =
-    DecoderState(8, 0, bits(8), bits(8), 0, 0, bits(8), bits(8))
-
   /** Reset the decoder to time step 0. The first packet supplies the full mask and
     * uncompressed input, even when the encoder starts with a nonzero initial mask.
     *
     * @param st decoder state, sized by the caller for its f; every non-scratch field is overwritten
     */
   @cCode.`export`
-  def decoderInit(st: DecoderState): Unit = {
-    requireWitness(decoderInit(witnessState()))
+  def decoderInit(st: R2DecoderState): Unit = {
+    requireWitness(decoderInit(R2DecoderState.witness()))
     ghostExpr(st.lemmaInvariant())
     st.t = 0
     ghostExpr(lemmaWidth(st.lastInput, st.f))
@@ -65,9 +32,9 @@ object R2Decoder {
     st.mask.clear()
     st.unknownMasks = 0
     st.unknownInputs = 0
-    ghostExpr(unfold(decoderView(st)))
+    ghostExpr(unfold(R2DecoderState.compact(st)))
   }.ensuring(_ => {
-    val s = decoderView(st)
+    val s = R2DecoderState.compact(st)
     val zero = List.fill(BigInt(st.f))(false)
     st.t == 0 && st.unknownMasks == 0 && st.unknownInputs == 0 &&
       s.f == BigInt(st.f) && s.itMinusOne == zero && s.mtMinusOne == zero
@@ -77,17 +44,17 @@ object R2Decoder {
     * The loss counters are left to the loss handling. This is not exported to C: it commits
     * the scratch buffer `sentMask`, which only a decoding step fills. */
   @opaque @inlineOnce
-  def advanceDecoder(st: DecoderState, input: BitArray): Unit = {
+  def advanceDecoder(st: R2DecoderState, input: BitArray): Unit = {
     StaticChecks.require(input.valid)
     require(input.size == st.f)
-    requireWitness(advanceDecoder(witnessState(), bits(8)))
+    requireWitness(advanceDecoder(R2DecoderState.witness(), bits(8)))
     ghostExpr(st.lemmaInvariant())
     copyBits(input, st.lastInput)
     copyBits(st.sentMask, st.mask)
     st.t = nextTime(st.t)
-    ghostExpr(unfold(decoderView(st)))
+    ghostExpr(unfold(R2DecoderState.compact(st)))
   }.ensuring(_ => {
-    val s = decoderView(st)
+    val s = R2DecoderState.compact(st)
     input.toList == old(input).toList &&
       st.f == old(st).f && st.t == nextTime(old(st).t) && s.f == BigInt(st.f) &&
       s.itMinusOne == input.toList && s.mtMinusOne == old(st).sentMask.toList &&
@@ -98,28 +65,28 @@ object R2Decoder {
     * The clock does not affect parsing. Only R2 saturates it on commit. */
   @ghost @pure
   private def expected(s: R1DecoderState, t: Int, packet: List[Boolean], padded: Boolean):
-      Option[(List[Boolean], SpecDecoderState, List[Boolean])] = {
+      Option[(List[Boolean], DecoderState, List[Boolean])] = {
     require(0 <= t && (!padded || isByteAligned(packet)))
     requireWitness(expected(R1DecoderState(1, List(false), List(false)), 0, List[Boolean](), true))
     compareIntPreservedByToBigInt(t, 0)
-    val state = SpecDecoderState(BigInt(t), s.f, s.itMinusOne, s.mtMinusOne)
+    val state = DecoderState(BigInt(t), s.f, s.itMinusOne, s.mtMinusOne)
     if padded then Decoder.decodePacket(state, packet) else Decoder.decodePrefix(state, packet)
   }
 
   @ghost @pure @inline
-  private def agrees(before: DecoderState, st: DecoderState, packet: BitArray, out: BitArray,
+  private def agrees(before: R2DecoderState, st: R2DecoderState, packet: BitArray, out: BitArray,
                      n: Int, padded: Boolean): Boolean = {
     require(packet.valid && (!padded || isByteAligned(packet.toList)))
-    requireWitness(agrees(witnessState(), witnessState(), bits(8), bits(8), 0, false))
+    requireWitness(agrees(R2DecoderState.witness(), R2DecoderState.witness(), bits(8), bits(8), 0, false))
     before.lemmaInvariant()
     out.valid && out.size == st.f && st.f == before.f &&
       st.unknownMasks == before.unknownMasks && st.unknownInputs == before.unknownInputs &&
-      (expected(decoderView(before), before.t, packet.toList, padded) match {
-        case None() => n == Errors.ErrMalformed && st.t == before.t && decoderView(st) == decoderView(before)
+      (expected(R2DecoderState.compact(before), before.t, packet.toList, padded) match {
+        case None() => n == Errors.ErrMalformed && st.t == before.t && R2DecoderState.compact(st) == R2DecoderState.compact(before)
         case Some((it, next, suffix)) =>
           0 < n && n <= packet.size && BigInt(n) + suffix.size == packet.toList.size &&
             suffix == packet.toList.drop(BigInt(n)) && out.toList == it &&
-            st.t == nextTime(before.t) && decoderView(st) == R1DecoderState.compact(next)
+            st.t == nextTime(before.t) && R2DecoderState.compact(st) == R1DecoderState.compact(next)
       })
   }
 
@@ -128,7 +95,7 @@ object R2Decoder {
     require(0 <= t && (!padded || isByteAligned(packet)))
     requireWitness(lemmaExpected(R1DecoderState(1, List(false), List(false)), 0, List[Boolean](), true))
     compareIntPreservedByToBigInt(t, 0)
-    val state = SpecDecoderState(BigInt(t), s.f, s.itMinusOne, s.mtMinusOne)
+    val state = DecoderState(BigInt(t), s.f, s.itMinusOne, s.mtMinusOne)
     unfold(expected(s, t, packet, padded))
     if padded then unfold(Decoder.decodePacket(state, packet))
     unfold(Decoder.decodePrefix(state, packet))
@@ -138,7 +105,7 @@ object R2Decoder {
       case None() => result.isEmpty
       case Some((it, mt, rest)) =>
         if padded && (rest.size > 7 || !isAllZero(rest)) then result.isEmpty
-        else result == Some((it, SpecDecoderState(BigInt(t) + 1, s.f, it, mt), rest))
+        else result == Some((it, DecoderState(BigInt(t) + 1, s.f, it, mt), rest))
     }
   })
 
@@ -161,21 +128,21 @@ object R2Decoder {
   })
 
   @opaque @inlineOnce
-  private def decode(st: DecoderState, packet: BitArray, out: BitArray, padded: Boolean): Int = {
+  private def decode(st: R2DecoderState, packet: BitArray, out: BitArray, padded: Boolean): Int = {
     StaticChecks.require(packet.valid && out.valid && (!padded || isByteAligned(packet.toList)))
     require(out.size == st.f)
-    requireWitness(decode(witnessState(), bits(128), bits(8), false))
-    @ghost val before = decoderView(st)
+    requireWitness(decode(R2DecoderState.witness(), bits(128), bits(8), false))
+    @ghost val before = R2DecoderState.compact(st)
     ghostExpr {
       st.lemmaInvariant()
-      unfold(decoderView(st))
+      unfold(R2DecoderState.compact(st))
       lemmaExpected(before, st.t, packet.toList, padded)
     }
     @ghost val result = expected(before, st.t, packet.toList, padded)
     val n = PacketReader.readFields(packet, st.lastInput, st.mask, st.xt, st.sentMask, out)
     ghostExpr {
-      unfold(decoderView(st))
-      assert(decoderView(st) == before)
+      unfold(R2DecoderState.compact(st))
+      assert(R2DecoderState.compact(st) == before)
       check(before.f == st.lastInput.toList.size)
       if n >= 0 then {
         compareIntPreservedByToBigInt(n, 0)
@@ -193,7 +160,7 @@ object R2Decoder {
         lemmaWidth(out, st.f)
         lemmaWidth(st.sentMask, st.f)
       }
-      @ghost val next = SpecDecoderState(BigInt(st.t) + 1, before.f, out.toList, st.sentMask.toList)
+      @ghost val next = DecoderState(BigInt(st.t) + 1, before.f, out.toList, st.sentMask.toList)
       ghostExpr {
         val rest = packet.toList.drop(BigInt(n))
         check(!padded || (rest.size <= 7 && isAllZero(rest)))
@@ -203,7 +170,7 @@ object R2Decoder {
         unfold(R1DecoderState.compact(next))
       }
       advanceDecoder(st, out)
-      ghostExpr(check(decoderView(st) == R1DecoderState.compact(next)))
+      ghostExpr(check(R2DecoderState.compact(st) == R1DecoderState.compact(next)))
       n
     }
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, padded))
@@ -211,20 +178,20 @@ object R2Decoder {
   /** Decode one vector at the front of packet. Return its length in bits, leaving
     * the suffix unrestricted, or ErrMalformed without advancing the decoder. */
   @cCode.`export`
-  def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int = {
+  def decodeStep(st: R2DecoderState, packet: BitArray, out: BitArray): Int = {
     StaticChecks.require(packet.valid && out.valid)
     require(out.size == st.f)
-    requireWitness(decodeStep(witnessState(), bits(128), bits(8)))
+    requireWitness(decodeStep(R2DecoderState.witness(), bits(128), bits(8)))
     decode(st, packet, out, false)
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, false))
 
   /** Decode a byte-delimited packet. Check the zero to seven padding bits before
     * committing the new state. The return value excludes these bits. */
   @cCode.`export`
-  def decodePacket(st: DecoderState, packet: BitArray, out: BitArray): Int = {
+  def decodePacket(st: R2DecoderState, packet: BitArray, out: BitArray): Int = {
     StaticChecks.require(packet.valid && out.valid && isByteAligned(packet.toList))
     require(out.size == st.f)
-    requireWitness(decodePacket(witnessState(), bits(128), bits(8)))
+    requireWitness(decodePacket(R2DecoderState.witness(), bits(128), bits(8)))
     decode(st, packet, out, true)
   }.ensuring(n => packet.toList == old(packet).toList && agrees(old(st), st, packet, out, n, true))
 }

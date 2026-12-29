@@ -87,9 +87,9 @@ static uint32_t enc_yt[F_WORDS];
 static uint32_t enc_input[F_WORDS];
 static uint32_t enc_out[OUT_WORDS];
 
-/* Any state that satisfies encoderInvariant. */
-static EncoderState any_encoder_state(void) {
-    EncoderState st;
+/* Any state that satisfies R2EncoderState.invariant. */
+static R2EncoderState any_encoder_state(void) {
+    R2EncoderState st;
     st.f = PP_EVA_F;
     st.t = Frama_C_interval(0, T_SATURATION);
     st.lastInput = any_bits(enc_last_input, F_WORDS, PP_EVA_F);
@@ -105,14 +105,14 @@ static EncoderState any_encoder_state(void) {
 }
 
 static void check_encoder_init(void) {
-    EncoderState st = any_encoder_state();
+    R2EncoderState st = any_encoder_state();
     BitArray initial_mask = any_bits(enc_input, F_WORDS, PP_EVA_F);
     encoderInit(&st, &initial_mask);
 }
 
 /* The state update is independent of the send-mask and uncompressed flags. */
 static void check_encoder_update(void) {
-    EncoderState st = any_encoder_state();
+    R2EncoderState st = any_encoder_state();
     BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
     advanceEncoder(&st, &input, any_bool());
 }
@@ -120,7 +120,7 @@ static void check_encoder_update(void) {
 /* One step from any state, with the robustness level r. Either f_t and r_t are set, or t > r
    (blue book 3.3.2 c) and d)). */
 static void check_encode_step(int32_t r, int32_t out_size) {
-    EncoderState st = any_encoder_state();
+    R2EncoderState st = any_encoder_state();
     BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
     BitArray out = any_bits(enc_out, OUT_WORDS, out_size);
     bool new_mask = any_bool();
@@ -141,9 +141,9 @@ static uint32_t dec_sent_mask[F_WORDS];
 static uint32_t dec_packet[OUT_WORDS];
 static uint32_t dec_out[F_WORDS];
 
-/* Any state that satisfies decoderInvariant. */
-static DecoderState any_decoder_state(void) {
-    DecoderState st;
+/* Any state that satisfies R2DecoderState.invariant. */
+static R2DecoderState any_decoder_state(void) {
+    R2DecoderState st;
     st.f = PP_EVA_F;
     st.t = Frama_C_interval(0, T_SATURATION);
     st.lastInput = any_bits(dec_last_input, F_WORDS, PP_EVA_F);
@@ -156,14 +156,14 @@ static DecoderState any_decoder_state(void) {
 }
 
 static void check_decoder_init(void) {
-    DecoderState st = any_decoder_state();
+    R2DecoderState st = any_decoder_state();
     decoderInit(&st);
 }
 
 /* One step from any state, on any packet of packet_size bits: the decoder has no precondition on
    the content of the packet. */
 static void check_decode_step(int32_t packet_size) {
-    DecoderState st = any_decoder_state();
+    R2DecoderState st = any_decoder_state();
     BitArray packet = any_bits(dec_packet, OUT_WORDS, packet_size);
     BitArray out = any_bits(dec_out, F_WORDS, PP_EVA_F);
     if ((packet_size & 7) == 0 && any_bool()) {

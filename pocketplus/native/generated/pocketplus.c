@@ -41,7 +41,7 @@ static void EncoderVectors_update(bool started, BitArray* last, BitArray* build,
 static STAINLESS_FUNC_PURE uint16_t FlagHistory_push(uint16_t bits, bool b);
 static int32_t Insertion_readFrom(BitArray* packet, int32_t pos, BitArray* base, BitArray* mask, BitArray* x, bool includeX, bool forMask, bool read, BitArray* out, int32_t i);
 static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray* out, int32_t n);
-static void advanceDecoder(DecoderState* st, BitArray* input);
+static void advanceDecoder(R2DecoderState* st, BitArray* input);
 static STAINLESS_FUNC_PURE bool allZeroFrom(BitArray* bits, int32_t i);
 static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i);
 static STAINLESS_FUNC_PURE uint32_t apply_uint32(array_uint32* thiss, int32_t i);
@@ -50,13 +50,13 @@ static STAINLESS_FUNC_PURE int32_t bitsPerSlot(int32_t f);
 static void clear(BitArray* thiss);
 static void clearFrom(BitArray* thiss, int32_t k);
 static STAINLESS_FUNC_PURE int32_t compVt(uint16_t bits, int32_t n, int32_t r);
-static STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT);
+static STAINLESS_FUNC_PURE int32_t computeVt(R2EncoderState* st, int32_t robustnessT);
 static void copyBits(BitArray* src, BitArray* dst);
 static void copyBitsFrom(BitArray* dst, int32_t pos, BitArray* src, int32_t i);
 static STAINLESS_FUNC_PURE int32_t countSize(BitArray* packet, int32_t pos);
 static STAINLESS_FUNC_PURE int32_t countWidth(int32_t a);
 static STAINLESS_FUNC_PURE int32_t declaredSize(BitArray* packet, int32_t pos);
-static int32_t decode(DecoderState* st, BitArray* packet, BitArray* out, bool padded);
+static int32_t decode(R2DecoderState* st, BitArray* packet, BitArray* out, bool padded);
 static void differenceFrom(BitArray* mask, int32_t i);
 static STAINLESS_FUNC_PURE int32_t historySize(int32_t t, int32_t bound);
 static void includeRecent(BitArray* history, int32_t head, int32_t n, int32_t r, BitArray* xt);
@@ -349,13 +349,13 @@ static int32_t RunLengthReader_readFrom(BitArray* packet, int32_t pos, BitArray*
     }
 }
 
-static void advanceDecoder(DecoderState* st, BitArray* input) {
+static void advanceDecoder(R2DecoderState* st, BitArray* input) {
     copyBits(input, &st->lastInput);
     copyBits(&st->sentMask, &st->mask);
     st->t = nextTime(st->t);
 }
 
-void advanceEncoder(EncoderState* st, BitArray* input, bool pt) {
+void advanceEncoder(R2EncoderState* st, BitArray* input, bool pt) {
     assert((size(input) == st->f));
     EncoderVectors_update(st->t > 0, &st->lastInput, &st->build, &st->mask, input, pt, &st->xt);
     bool zero = allZeroFrom(&st->xt, 0);
@@ -426,7 +426,7 @@ static STAINLESS_FUNC_PURE int32_t compVt(uint16_t bits, int32_t n, int32_t r) {
     return skipZeros(bits, n, r);
 }
 
-static STAINLESS_FUNC_PURE int32_t computeVt(EncoderState* st, int32_t robustnessT) {
+static STAINLESS_FUNC_PURE int32_t computeVt(R2EncoderState* st, int32_t robustnessT) {
     return compVt(st->changeHistoryZero, historySize(st->t, 15), robustnessT);
 }
 
@@ -493,7 +493,7 @@ static STAINLESS_FUNC_PURE int32_t declaredSize(BitArray* packet, int32_t pos) {
     }
 }
 
-static int32_t decode(DecoderState* st, BitArray* packet, BitArray* out, bool padded) {
+static int32_t decode(R2DecoderState* st, BitArray* packet, BitArray* out, bool padded) {
     int32_t n = readFields(packet, &st->lastInput, &st->mask, &st->xt, &st->sentMask, out);
     if (n < 0 || padded && !validPadding(packet, n)) {
         return ErrMalformed;
@@ -503,17 +503,17 @@ static int32_t decode(DecoderState* st, BitArray* packet, BitArray* out, bool pa
     }
 }
 
-int32_t decodePacket(DecoderState* st, BitArray* packet, BitArray* out) {
+int32_t decodePacket(R2DecoderState* st, BitArray* packet, BitArray* out) {
     assert((size(out) == st->f));
     return decode(st, packet, out, true);
 }
 
-int32_t decodeStep(DecoderState* st, BitArray* packet, BitArray* out) {
+int32_t decodeStep(R2DecoderState* st, BitArray* packet, BitArray* out) {
     assert((size(out) == st->f));
     return decode(st, packet, out, false);
 }
 
-void decoderInit(DecoderState* st) {
+void decoderInit(R2DecoderState* st) {
     st->t = 0;
     clear(&st->lastInput);
     clear(&st->mask);
@@ -537,7 +537,7 @@ static void differenceFrom(BitArray* mask, int32_t i) {
     }
 }
 
-int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out) {
+int32_t encodeStep(R2EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out) {
     assert((size(input) == st->f));
     assert((0 <= robustnessT && robustnessT <= MaxR));
     assert((st->t > robustnessT || sendMaskFlag && uncompressedFlag));
@@ -553,7 +553,7 @@ int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sen
     return end;
 }
 
-void encoderInit(EncoderState* st, BitArray* initialMask) {
+void encoderInit(R2EncoderState* st, BitArray* initialMask) {
     assert((size(initialMask) == st->f));
     st->t = 0;
     clear(&st->lastInput);

@@ -18,7 +18,9 @@
     <PacketWriterSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketWriter.scala</PacketWriterSource>
     <PacketReaderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketReader.scala</PacketReaderSource>
     <FlagHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\FlagHistory.scala</FlagHistorySource>
-    <StateRefinementSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\StateRefinement.scala</StateRefinementSource>
+    <ClockSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\Clock.scala</ClockSource>
+    <R2EncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2EncoderState.scala</R2EncoderStateSource>
+    <R2DecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2DecoderState.scala</R2DecoderStateSource>
     <R2EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Encoder.scala</R2EncoderSource>
     <R2DecoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Decoder.scala</R2DecoderSource>
     <R1EncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1EncoderState.scala</R1EncoderStateSource>

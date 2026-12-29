@@ -147,12 +147,14 @@ state serves as a witness in the proof. Neither R1 step needs it at runtime.
 
 ## Mutable state in the second refinement
 
-The second refinement lives in `pocket.refinement2`. The ghost functions in
-[`StateRefinement`](../pocketplus/scala/src/main/scala/pocket/refinement2/StateRefinement.scala)
-read mutable state as an R1 value. This gives a common comparison point with V0, even after
-the clock saturates or a change vector leaves the ring.
+The second refinement lives in `pocket.refinement2`. The mutable states are
+[`R2EncoderState`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2EncoderState.scala) and
+[`R2DecoderState`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderState.scala).
+The ghost function `compact` in each companion object reads a mutable state as an R1 value, as
+`R1EncoderState.compact` and `R1DecoderState.compact` do for the V0 states. This gives a common
+comparison point with V0, even after the clock saturates or a change vector leaves the ring.
 
-| R1 field | Mutable state read by `encoderView` |
+| R1 field | Mutable state read by `R2EncoderState.compact` |
 |---|---|
 | `t`, `f` | The clock (saturating at 16) and vector width, converted to `BigInt`. |
 | `itMinusOne`, `btMinusOne`, `mtMinusOne` | The first F bits of `lastInput`, `build` and `mask`, respectively. |
@@ -163,7 +165,7 @@ For example, after nine steps, the ring holds D₈ through D₂. With Rₜ = 7,
 the scan starts at bit 7, which records whether D₁ was zero. If D₁ was nonzero,
 Vₜ = 7. Otherwise the scan also counts D₀, which is always zero, giving Vₜ = 9.
 
-`decoderView` reads only `f`, `lastInput` and `mask`. Neither projection reads
+`R2DecoderState.compact` reads only `f`, `lastInput` and `mask`. Neither projection reads
 scratch buffers, padding bits or the decoder's loss counters.
 
 [`R2Encoder`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2Encoder.scala) and

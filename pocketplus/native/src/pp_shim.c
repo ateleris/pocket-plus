@@ -19,8 +19,8 @@
    and unpack_bytes copy them into and out of word buffers kept in the handle. In a word, the first
    byte is the most significant one, so the bit order is the same on both sides. */
 
-struct PPCompressor   { EncoderState st; BitArray in; BitArray out; };
-struct PPDecompressor { DecoderState st; BitArray packet; BitArray out; };
+struct PPCompressor   { R2EncoderState st; BitArray in; BitArray out; };
+struct PPDecompressor { R2DecoderState st; BitArray packet; BitArray out; };
 
 static int32_t words_for(int32_t bits) {
     return (int32_t)(((int64_t)bits + 31) >> 5);
@@ -90,7 +90,7 @@ PP_API int32_t pp_compress_output_capacity_bits(int32_t f) {
 
 PP_API void pp_compressor_free(PPCompressor* c) {
     if (!c) return;
-    EncoderState* s = &c->st;
+    R2EncoderState* s = &c->st;
     free(s->lastInput.data.data);
     free(s->mask.data.data);
     free(s->build.data.data);
@@ -106,7 +106,7 @@ PP_API PPCompressor* pp_compressor_create(int32_t f, const uint8_t* initial_mask
     if (f < 1 || f > MAX_F) return NULL;
     PPCompressor* c = (PPCompressor*)calloc(1, sizeof(*c));
     if (!c) return NULL;
-    EncoderState* s = &c->st;
+    R2EncoderState* s = &c->st;
     s->f = f;
     s->lastInput         = alloc_bits(f);
     s->mask              = alloc_bits(f);
@@ -153,7 +153,7 @@ PP_API int32_t pp_compress(PPCompressor* c, const uint8_t* input, int32_t robust
 
 PP_API void pp_decompressor_free(PPDecompressor* d) {
     if (!d) return;
-    DecoderState* s = &d->st;
+    R2DecoderState* s = &d->st;
     free(s->lastInput.data.data);
     free(s->mask.data.data);
     free(s->xt.data.data);
@@ -167,7 +167,7 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     if (f < 1 || f > MAX_F) return NULL;
     PPDecompressor* d = (PPDecompressor*)calloc(1, sizeof(*d));
     if (!d) return NULL;
-    DecoderState* s = &d->st;
+    R2DecoderState* s = &d->st;
     s->f = f;
     s->lastInput = alloc_bits(f);
     s->mask      = alloc_bits(f);

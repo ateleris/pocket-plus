@@ -50,7 +50,7 @@ typedef struct {
   int32_t unknownInputs;
   BitArray xt;
   BitArray sentMask;
-} DecoderState;
+} R2DecoderState;
 
 typedef struct {
   int32_t f;
@@ -64,19 +64,19 @@ typedef struct {
   uint16_t newMaskHistory;
   BitArray xt;
   BitArray yt;
-} EncoderState;
+} R2EncoderState;
 
 
 
 /* ---------------------- function declarations ----- */
 
-void advanceEncoder(EncoderState* st, BitArray* input, bool pt);
+void advanceEncoder(R2EncoderState* st, BitArray* input, bool pt);
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f);
-int32_t decodePacket(DecoderState* st, BitArray* packet, BitArray* out);
-int32_t decodeStep(DecoderState* st, BitArray* packet, BitArray* out);
-void decoderInit(DecoderState* st);
-int32_t encodeStep(EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);
-void encoderInit(EncoderState* st, BitArray* initialMask);
+int32_t decodePacket(R2DecoderState* st, BitArray* packet, BitArray* out);
+int32_t decodeStep(R2DecoderState* st, BitArray* packet, BitArray* out);
+void decoderInit(R2DecoderState* st);
+int32_t encodeStep(R2EncoderState* st, BitArray* input, bool newMaskFlag, bool sendMaskFlag, bool uncompressedFlag, int32_t robustnessT, BitArray* out);
+void encoderInit(R2EncoderState* st, BitArray* initialMask);
 STAINLESS_FUNC_PURE int32_t maxOutputBits(int32_t f);
 STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f);
 int32_t writeRunLengthReversed(BitArray* x, BitArray* out, int32_t pos);

@@ -193,10 +193,10 @@ The mutable states and entry points are in `pocket.refinement2`. They use the la
 
 ### States
 
-The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation. Both classes follow the structure of `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
+The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation. They are `R2EncoderState` and `R2DecoderState`, each in its own file. Both follow the structure of the specification's `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. As for the R1 states, the companion object has a ghost `compact` function, here giving the R1 state that a mutable state stands for. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
 
 ```scala
-case class EncoderState(
+case class R2EncoderState(
     f: Int,
     var t: Int,                        // saturating at Layout.TSaturation
     lastInput: BitArray,               // I_{t-1}
@@ -209,12 +209,12 @@ case class EncoderState(
     xt: BitArray,                      // scratch: D_t, then X_t and finally D_t at commit
     yt: BitArray                       // scratch: M_t and its differences for q_t
 ) {
-  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
+  StaticChecks.require(R2EncoderState.invariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
   ...
 }
 ```
 
-Body of `encoderInvariant`:
+Body of `R2EncoderState.invariant`:
 
 ```scala
 1 <= f && f <= Layout.MaxF &&
@@ -231,7 +231,7 @@ yt.valid && yt.size == f
 `Layout.bitsPerSlot(f)` is `32 * wordsPerVector(f)`. Each slot starts on a word boundary.
 
 ```scala
-case class DecoderState(
+case class R2DecoderState(
     f: Int,
     var t: Int,                        // saturating at Layout.TSaturation
     lastInput: BitArray,               // I_{t-1}
@@ -241,12 +241,12 @@ case class DecoderState(
     xt: BitArray,                      // scratch: X_t
     sentMask: BitArray                 // scratch: reconstructed M_t, kept apart until the checks pass (green book 3.3.3.2)
 ) {
-  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+  StaticChecks.require(R2DecoderState.invariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
   ...
 }
 ```
 
-Body of `decoderInvariant`:
+Body of `R2DecoderState.invariant`:
 
 ```scala
 1 <= f && f <= Layout.MaxF &&
@@ -273,9 +273,9 @@ Each entry point below is one clause of the _Refinement_ property. R_t and the f
 
 ```scala
 object R2Encoder {
-  def encoderInit(st: EncoderState, initialMask: BitArray): Unit
+  def encoderInit(st: R2EncoderState, initialMask: BitArray): Unit
   def encodeStep(
-      st: EncoderState,
+      st: R2EncoderState,
       input: BitArray,
       newMaskFlag: Boolean,
       sendMaskFlag: Boolean,
@@ -284,7 +284,7 @@ object R2Encoder {
       out: BitArray
   ): Int
   def advanceEncoder(
-      st: EncoderState,
+      st: R2EncoderState,
       input: BitArray,
       pt: Boolean,
       @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt
@@ -296,9 +296,9 @@ object R2Encoder {
 
 ```scala
 object R2Decoder {
-  def decoderInit(st: DecoderState): Unit
-  def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int
-  def decodePacket(st: DecoderState, packet: BitArray, out: BitArray): Int
+  def decoderInit(st: R2DecoderState): Unit
+  def decodeStep(st: R2DecoderState, packet: BitArray, out: BitArray): Int
+  def decodePacket(st: R2DecoderState, packet: BitArray, out: BitArray): Int
 }
 ```
 
