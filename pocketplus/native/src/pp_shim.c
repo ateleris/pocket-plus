@@ -173,7 +173,7 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     s->mask      = alloc_bits(f);
     s->xt        = alloc_bits(f);
     s->sentMask  = alloc_bits(f);
-    /* Sized for the longest vector the encoder makes; pp_decompress grows it for a longer packet. */
+    /* Sized for the longest output vector; pp_decompress_packet grows it for a longer packet. */
     d->packet    = alloc_bits(maxOutputBits(f));
     d->out       = alloc_bits(f);
     if (!s->lastInput.data.data || !s->mask.data.data || !s->xt.data.data ||
@@ -190,6 +190,10 @@ static int32_t decompress(PPDecompressor* d, const uint8_t* packet, int32_t pack
     if (!d || !packet || !out) return PP_ERR_ARGUMENT;
     if (packet_bits < 0 || packet_bits > MAX_PACKET_BITS) return PP_ERR_ARGUMENT;
     if (padded && (packet_bits & 7) != 0) return PP_ERR_ARGUMENT;
+    /* packet may be the whole rest of a stream. No output vector is longer than the worst case, so
+       copy no more than that: copying the rest at each call would take quadratic time. */
+    int32_t max_bits = maxOutputBits(d->st.f);
+    if (!padded && packet_bits > max_bits) packet_bits = max_bits;
     if (!ensure_bits(&d->packet, packet_bits)) return PP_ERR_MEMORY;
     pack_bytes(&d->packet, packet, packet_bits);
     int32_t res = padded ? decodePacket(&d->st, &d->packet, &d->out)

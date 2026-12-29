@@ -60,3 +60,16 @@ def test_truncated_prefix():
     assert decoder.decompress(data, len(packet)) == (vector, len(packet))
     with pytest.raises(ValueError, match="packet_bits"):
         decoder.decompress(data, 8 * len(data) + 1)
+
+
+@pytest.mark.parametrize("n", [1, 7, 8, 33, 64, 720])
+def test_long_suffix(n):
+    # A stream can go on past the longest output vector, which is all that the shim copies. The
+    # first packet is a long one: an alternating initial mask, sent in full with the raw input.
+    vector = [i % 3 == 0 for i in range(n)]
+    initial_mask = [i % 2 == 0 for i in range(n)]
+    packet = pocketplus.Compressor(n, initial_mask).compress(vector, 7, False, True, True)
+    data = pocketplus.pack_bits(packet)
+    for suffix in (b"\x00", b"\xff"):
+        stream = data + suffix * (2 * pocketplus.output_capacity_bits(n))
+        assert pocketplus.Decompressor(n).decompress(stream, 8 * len(stream)) == (vector, len(packet))

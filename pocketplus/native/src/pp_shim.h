@@ -66,7 +66,8 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f);
 PP_API void            pp_decompressor_free(PPDecompressor* d);
 /* Decodes the output vector at the front of packet, of (packet_bits + 7) / 8 bytes, and writes I_t
    into out. Returns the number of bits consumed, or a negative error code with the state unchanged.
-   This prefix operation accepts any trailing bits. */
+   This prefix operation accepts any trailing bits, so packet can be the whole rest of a stream: it
+   reads at most pp_compress_output_capacity_bits(f) bits. */
 PP_API int32_t         pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
                                      uint8_t* out);
 
