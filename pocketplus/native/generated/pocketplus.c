@@ -757,7 +757,7 @@ static int32_t readBody(BitArray* packet, int32_t pos, BitArray* base, BitArray*
             if (u < 0) {
                 return ErrMalformed;
             } else {
-                return readPayload(packet, u, base, mask, x, dt, (dt || ft) && ct, out);
+                return readPayload(packet, u, base, mask, x, dt, ct, out);
             }
         }
     }

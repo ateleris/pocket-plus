@@ -253,7 +253,7 @@ object PacketReader {
         else {
           val mt = if ft then maskFromDiff(runLengthDecode(q.tail.take(diffSize), base.size).reverse) else mask
           val rest = if dt then q else if ft then q.tail.drop(diffSize) else q.tail
-          payload(rest, base, mt, x, dt, (dt || ft) && ct == List(true)) match {
+          payload(rest, base, mt, x, dt, ct == List(true)) match {
             case Some((it, suffix)) => Some((it, mt, suffix))
             case None() => None()
           }
@@ -312,7 +312,7 @@ object PacketReader {
           Errors.ErrMalformed
         } else {
           ghostExpr(lemmaWidth(mask, base.size))
-          val end = readPayload(packet, u, base, mask, x, dt, (dt || ft) && ct, out)
+          val end = readPayload(packet, u, base, mask, x, dt, ct, out)
           ghostExpr(check(fields(packet, pos, end, mask, out, result)))
           end
         }

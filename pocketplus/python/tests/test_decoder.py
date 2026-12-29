@@ -49,6 +49,21 @@ def test_padding_checked_before_commit():
     assert decoder.decompress_packet(padded) == (changed, len(second))
 
 
+def test_selection_widened_without_f_t():
+    # c_t = 1 widens the selection of u_t to X_t OR M_t whatever d_t and f_t are. Our encoder never
+    # writes d_t = f_t = r_t = 0, so change the end of a packet with c_t = d_t = 1 by hand.
+    encoder = pocketplus.Compressor(4)
+    decoder = pocketplus.Decompressor(4)
+    for vector, new_mask, full in (("0011", False, True), ("0111", False, True), ("0111", True, False)):
+        packet = encoder.compress([b == "1" for b in vector], 1, new_mask, full, full)
+        decoder.decompress(pocketplus.pack_bits(packet), len(packet))
+    packet = encoder.compress([False, True, True, False], 1, True, False, False)
+    assert packet[-4:] == [True, True, False, True]  # c_t, d_t, then bits 3 and 1 of I_t
+    # c_t = 1, d_t = f_t = r_t = 0, then 0 for both bits. With M_t alone only bit 3 would be read.
+    packet = packet[:-4] + [True, False, False, False, False, False]
+    assert decoder.decompress(pocketplus.pack_bits(packet), len(packet)) == ([False, False, True, False], len(packet))
+
+
 def test_truncated_prefix():
     vector = [True, False, True, False, True, False, True]
     packet = pocketplus.Compressor(7).compress(vector, 0, False, True, True)
