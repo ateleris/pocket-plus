@@ -53,11 +53,18 @@ def test_a_synchronization_packet_for_another_f_is_refused(tmp_path):
     assert _decode(2, _packets(tmp_path)[:1], tmp_path) == (2, [FAILED])
 
 
-def test_f_is_not_read_from_a_truncated_count(tmp_path):
+def test_f_is_read_from_a_packet_cut_after_the_count(tmp_path):
+    """A packet cut inside I_t is rejected, but it gives F (yellow book). Cut before the end of COUNT(F), it
+    gives nothing."""
     field = bytes(5) + b"\x10"
     (packet,) = _packets(tmp_path, flags=[SYNC], fields=[field], f=44)
+    count_end = 20  # h_t: 7 bits, q_t: 3 bits, the flag r_t, then COUNT(44) on 9 bits
+    assert packet.bits == count_end + 44
     cut = [records.Record(0, n, packet.payload[:(n + 7) // 8]) for n in range(1, packet.bits)]
-    assert _decode(UNKNOWN_F, cut, tmp_path) == (0, [FAILED] * len(cut))
+    before, after = cut[:count_end - 1], cut[count_end - 1:]
+    assert _decode(UNKNOWN_F, before, tmp_path) == (0, [FAILED] * len(before))
+    assert _decode(UNKNOWN_F, after[:1], tmp_path) == (44, [FAILED])
+    assert _decode(UNKNOWN_F, cut, tmp_path) == (44, [FAILED] * len(cut))
     assert _decode(UNKNOWN_F, [*cut, packet], tmp_path) == (44, [FAILED] * len(cut) + [field])
 
 

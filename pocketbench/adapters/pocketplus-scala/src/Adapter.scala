@@ -1,18 +1,16 @@
-/* pocketplus-scala pocketbench adapter: per-packet hooks over Encoder.step and Decoder.step of
- * pocketplus's functional specification (package pocket.specification), run on the JVM. What is needed
- * around the two steps (checks of the inputs, bytes to bits, finding F) is in pocket.specification.EntryPoints. */
+/* pocketplus-scala pocketbench adapter: per-packet hooks over EntryPoints.encode and EntryPoints.decode of
+ * pocketplus's functional specification (package pocket.specification), run on the JVM. All the checks and
+ * decisions are in pocket.specification.EntryPoints: this file only maps the hooks to it. */
 package pocketplusscala
 
 import pocketbench.adapter.{Codec, Decoded, HookError, Plumbing, Record}
-import pocket.specification.{Decoder, DecoderState, EncoderState, EntryPoints}
+import pocket.specification.{EncoderState, EntryPoints}
 import stainless.collection.{List as SList}
-import stainless.lang.{Some as SSome}
+import stainless.lang.{None as SNone, Some as SSome}
 
 object Adapter extends Codec {
   final class Enc(val f: Int, var params: EncoderState)
-  /** `f` is 0 while unknown. `state` is None while the decoder is not synchronized with the encoder: before the
-    * first packet with f_t = r_t = 1, and from a lost or rejected packet to the next one with f_t = r_t = 1. */
-  final class Dec(var f: Long, var state: Option[DecoderState])
+  final class Dec(var state: EntryPoints.DecoderEntryState)
 
   val buildProfile = "Stainless dotc to JVM bytecode, List[Boolean] / BigInt specification"
   val limitations =
@@ -43,7 +41,7 @@ object Adapter extends Codec {
     val ft = (flag & 0x40) != 0
     val pt = (flag & 0x20) != 0
     val rt = (flag & 0x10) != 0
-    EntryPoints.encoderStep(state.params, inputField(field, state.f), pt, ft, rt, BigInt(robustness)) match {
+    EntryPoints.encode(state.params, inputField(field, state.f), pt, ft, rt, BigInt(robustness)) match {
       case SSome((packet, next)) =>
         state.params = next
         EntryPoints.toBytes(packet)
@@ -52,49 +50,34 @@ object Adapter extends Codec {
   }
 
   def decCreate(f: Long, records: IndexedSeq[Record]): Dec =
-    if (f == 0) Dec(0, None)
-    else
-      EntryPoints.initialDecoderState(BigInt(f)) match {
-        case SSome(_) => Dec(f, None)
-        case _ => throw HookError.notRepresentable
-      }
+    EntryPoints.initialDecoderEntryState(if (f == 0) SNone[BigInt]() else SSome(BigInt(f))) match {
+      case SSome(state) => Dec(state)
+      case _ => throw HookError.notRepresentable
+    }
 
   def decPacket(state: Dec, data: Array[Byte], declaredBits: Long, availBits: Long): Decoded = {
     val bits = EntryPoints.readPacket(data, declaredBits) match {
       case SSome(bits) => bits
       case _ => throw HookError(s"codec error: a packet declares $declaredBits bits and $availBits arrived")
     }
-    state.state match {
-      // A packet with f_t = r_t = 1 carries F, the whole mask and the whole input: it does not need a state.
-      case None =>
-        EntryPoints.decodeDiscoverF(bits) match {
-          case SSome((it, next)) if state.f == 0 || next.f == state.f => decoded(state, it, next)
-          case _ => Decoded.Failed
-        }
-      case Some(st) =>
-        Decoder.step(st, bits) match {
-          case (SSome(it), next) => decoded(state, it, next)
-          case _ =>
-            loseSynchronization(state)
-            Decoded.Failed
-        }
+    // pocketbench feeds the decoder test vectors of the yellow book (CCSDS 124.0-Y-1, section 3.3), where the
+    // bits after the output vector, up to the declared length, are to be ignored: turn that rule on.
+    val (decoded, next) = EntryPoints.decode(state.state, bits, yellowBookTrailingBits = true)
+    state.state = next
+    decoded match {
+      case SSome(it) =>
+        val (bytes, bits) = EntryPoints.toBytes(it)
+        Decoded.Field(bytes, bits)
+      case _ => Decoded.Failed
     }
   }
 
-  /** The state does not have the changes of a packet that was lost or rejected. Decoding the next packets from
-    * it could give wrong inputs without any error. */
-  private def loseSynchronization(state: Dec): Unit = state.state = None
+  def decLost(state: Dec): Unit = state.state = EntryPoints.afterLostPacket(state.state)
 
-  private def decoded(state: Dec, it: SList[Boolean], next: DecoderState): Decoded = {
-    state.f = next.f.toLong
-    state.state = Some(next)
-    val (bytes, bits) = EntryPoints.toBytes(it)
-    Decoded.Field(bytes, bits)
+  def decTrailerF(state: Dec): Long = state.state.f match {
+    case SSome(f) => f.toLong
+    case _ => 0
   }
-
-  def decLost(state: Dec): Unit = loseSynchronization(state)
-
-  def decTrailerF(state: Dec): Long = state.f
 
   def main(args: Array[String]): Unit = Plumbing.main(this, args)
 }
