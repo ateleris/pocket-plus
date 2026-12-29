@@ -33,6 +33,7 @@ scala_srcs=(
   "$scala_dir/refinement2/R2EncoderState.scala"
   "$scala_dir/refinement2/R2DecoderState.scala"
   "$scala_dir/refinement2/R2Encoder.scala"
+  "$scala_dir/refinement2/R2DecoderProof.scala"
   "$scala_dir/refinement2/R2Decoder.scala"
   "$scala_dir/refinement1/R1EncoderState.scala"
   "$scala_dir/refinement1/R1Encoder.scala"

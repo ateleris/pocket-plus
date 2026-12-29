@@ -210,9 +210,11 @@ until all checks pass.
 | `decodeStep` | `Decoder.decodePrefix` | Any remaining bits |
 | `decodePacket` | `Decoder.decodePacket` | Zero to seven zero bits in a byte-aligned packet |
 
-On success, both calls return the number of bits consumed. Dropping that many
-bits from the packet gives the suffix returned by the specification. The first
-F output bits are the reconstructed input, and the decoder view equals
+Both postconditions are [`R2DecoderProof.agrees`](../pocketplus/scala/src/main/scala/pocket/refinement2/R2DecoderProof.scala),
+which compares the call with the specification in the table. On success, both calls
+return the number of bits consumed. Dropping that many bits from the packet gives
+the suffix returned by the specification. The first F output bits are the
+reconstructed input, and `R2DecoderState.compact` of the new state equals
 `R1DecoderState.compact` of the specification's next state. The R2 clock advances
 up to its saturation value. On `ErrMalformed` the view and clock are unchanged.
 The packet and the two loss counters are preserved in either case.
