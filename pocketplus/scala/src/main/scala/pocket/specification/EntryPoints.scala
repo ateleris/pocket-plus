@@ -4,6 +4,7 @@ import stainless.lang.{Option, None, Some, *}
 import stainless.annotation.*
 import stainless.collection.*
 import stainless.lang.StaticChecks.*
+import BitVectors.*
 
 /**
   * TRUSTED entry points: what a caller needs around the codec, none of it covered by a theorem. The
@@ -102,11 +103,12 @@ object EntryPoints {
     *    missed since the state was right (RobustnessProof.theoremRoundTripWithLosses).
     *  - F not known: a packet with r_t = 1 gives it (readInputVectorLength). The packet is then decoded in the
     *    same way from a state that is not synchronised. If it does not decode, F stays unknown, except when the
-    *    packet is cut inside I_t, with fewer than F bits after COUNT(F): its F is kept although the packet is
-    *    rejected (CCSDS 124.0-Y-1, section 3.3: "In case the decoder consumes all bits of the compressed packet
-    *    before successfully decoding vector u of a reference packet, but after decoding the signaled packet
-    *    length, this length is to be considered (and stored as the actual packet length if it is valid and was
-    *    not known before)").
+    *    packet is cut inside I_t, with fewer than F bits after COUNT(F), and its full mask, if it has one, is
+    *    not inconsistent with its h_t (maskIsInconsistentAtXt): its F is kept although the packet is rejected
+    *    (CCSDS 124.0-Y-1, section 3.3: "In case the decoder consumes all bits of the compressed packet before
+    *    successfully decoding vector u of a reference packet, but after decoding the signaled packet length,
+    *    this length is to be considered (and stored as the actual packet length if it is valid and was not
+    *    known before)").
     *
     * What may follow the output vector o_t in `bits` depends on `yellowBookTrailingBits` (see
     * Decoder.decodeVector):
@@ -130,10 +132,34 @@ object EntryPoints {
         readInputVectorLength(bits) match {
           case Some((f, _, afterCount)) if 1 <= f && f <= RunLengthEncDec.MAX_F =>
             val (decoded, next) = Decoder.stepWithLoss(notSynchronised(f), Some(bits), yellowBookTrailingBits)
-            if decoded.isDefined || afterCount.size < f then (decoded, DecoderEntryState(Some(next)))
+            val truncated: Boolean = afterCount.size < f
+            if decoded.isDefined || (truncated && !maskIsInconsistentAtXt(f, bits)) then (decoded, DecoderEntryState(Some(next)))
             else (None[List[Boolean]](), s)
           case _ => (None[List[Boolean]](), s)
         }
+    }
+  }
+
+  /**
+    * TRUSTED (no specification is proven on it). Whether the full mask of an output vector (f_t = 1) is
+    * inconsistent with its h_t at a position of X_t, for a decoder that is not synchronised: when V_t > 0, h_t
+    * gives the value of the mask at the positions of X_t whatever the state, so the two must agree there. It is
+    * the last case of the check of Decoder.stepWithLoss, for a vector that is cut inside I_t and cannot be
+    * decoded: its F is then not kept (CCSDS 124.0-Y-1, section 3.3: the length of a truncated reference packet is
+    * "stored as the actual packet length if it is valid"; pocketrust refuses it in this case, `mask_reject`).
+    *
+    * @param f the F that the vector gives
+    * @param bits the bits received for the vector
+    */
+  def maskIsInconsistentAtXt(f: BigInt, bits: List[Boolean]): Boolean = {
+    require(1 <= f && f <= RunLengthEncDec.MAX_F)
+    Decoder.readHeader(f, EncoderState.build0(f), bits) match {
+      case Some(header) =>
+        header.fullMask match {
+          case Some(mask) => header.vt > 0 && differWhereSelectIsOne(header.maskFromHt, mask, header.changed)
+          case None() => false
+        }
+      case None() => false
     }
   }
 
