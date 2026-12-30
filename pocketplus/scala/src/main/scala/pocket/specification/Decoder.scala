@@ -183,8 +183,10 @@ object Decoder {
     *                V_t + 1 steps
     * @param maskFromHt M_t as h_t gives it from the mask of the state (bluebook section 2.1), as
     *                   decodeFieldsPrefix computes it when f_t = 0
+    * @param fullMask the mask that q_t carries when f_t = 1, as decodeFieldsPrefix reads it
     */
-  case class Header(vt: BigInt, ft: Boolean, rt: Boolean, xtOnes: BigInt, changed: List[Boolean], maskFromHt: List[Boolean])
+  case class Header(vt: BigInt, ft: Boolean, rt: Boolean, xtOnes: BigInt, changed: List[Boolean], maskFromHt: List[Boolean],
+                    fullMask: Option[List[Boolean]])
 
   /**
     * Reads the header of the output vector at the start of `ot`, for vectors of F bits. It parses h_t and q_t as
@@ -228,16 +230,20 @@ object Decoder {
                 }
               val changed: List[Boolean] = xt.reverse
               afterCt match {
-                case Cons(true, _) => Some(Header(vt, false, false, xtOnes, changed, maskFromHt)) // d_t = 1: f_t = r_t = 0
-                case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes, changed, maskFromHt))
+                case Cons(true, _) => Some(Header(vt, false, false, xtOnes, changed, maskFromHt, None[List[Boolean]]())) // d_t = 1: f_t = r_t = 0
+                case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes, changed, maskFromHt, None[List[Boolean]]()))
                 case Cons(false, Cons(true, maskAndRest)) =>
                   val maskSize = RunLengthEncDec.runLengthEncodingSize(maskAndRest, f)
                   if maskSize == -1 then None()
-                  else
-                    maskAndRest.splitAtIndex(maskSize)._2 match {
-                      case Cons(rt, _) => Some(Header(vt, true, rt, xtOnes, changed, maskFromHt))
+                  else {
+                    val (maskEncoded, afterMask) = maskAndRest.splitAtIndex(maskSize)
+                    afterMask match {
+                      case Cons(rt, _) =>
+                        val fullMask = maskFromDiff(RunLengthEncDec.runLengthDecode(maskEncoded, f).reverse)
+                        Some(Header(vt, true, rt, xtOnes, changed, maskFromHt, Some(fullMask)))
                       case Nil() => None()
                     }
+                  }
                 case _ => None()
               }
             }
@@ -246,7 +252,11 @@ object Decoder {
       }
     }
   }.ensuring(res => res match {
-    case Some(header) => header.changed.size == f && header.maskFromHt.size == f
+    case Some(header) =>
+      header.changed.size == f && header.maskFromHt.size == f && (header.fullMask match {
+        case Some(mask) => mask.size == f
+        case None() => true
+      })
     case None() => true
   })
 
