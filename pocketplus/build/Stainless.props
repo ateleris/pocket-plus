@@ -8,11 +8,33 @@
     <ScalaDir>$(RepoRoot)scala\</ScalaDir>
     <ScalaSource>$(RepoRoot)scala\src\main\scala\pocket\PocketImperative.scala</ScalaSource>
     <RunLengthEncDecMutSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\RunLengthEncDecMut.scala</RunLengthEncDecMutSource>
-    <!-- The data structures PocketImperative.scala is built on: GenC compiles them with it. Keep this
+    <CountReaderSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\CountReader.scala</CountReaderSource>
+    <RunLengthReaderSource>$(RepoRoot)scala\src\main\scala\pocket\imperative\RunLengthReader.scala</RunLengthReaderSource>
+    <ChangeHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\ChangeHistory.scala</ChangeHistorySource>
+    <EncoderVectorsSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\EncoderVectors.scala</EncoderVectorsSource>
+    <ExtractionSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\Extraction.scala</ExtractionSource>
+    <InsertionSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\Insertion.scala</InsertionSource>
+    <DecoderVectorsSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\DecoderVectors.scala</DecoderVectorsSource>
+    <PacketHeaderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketHeader.scala</PacketHeaderSource>
+    <PacketWriterSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketWriter.scala</PacketWriterSource>
+    <PacketReaderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\PacketReader.scala</PacketReaderSource>
+    <FlagHistorySource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\FlagHistory.scala</FlagHistorySource>
+    <ClockSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\Clock.scala</ClockSource>
+    <R2EncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2EncoderState.scala</R2EncoderStateSource>
+    <R2DecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2DecoderState.scala</R2DecoderStateSource>
+    <R2EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Encoder.scala</R2EncoderSource>
+    <R2DecoderProofSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2DecoderProof.scala</R2DecoderProofSource>
+    <R2DecoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement2\R2Decoder.scala</R2DecoderSource>
+    <R1EncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1EncoderState.scala</R1EncoderStateSource>
+    <R1EncoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1Encoder.scala</R1EncoderSource>
+    <R1EncoderProofSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1EncoderProof.scala</R1EncoderProofSource>
+    <R1DecoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1DecoderState.scala</R1DecoderStateSource>
+    <R1DecoderSource>$(RepoRoot)scala\src\main\scala\pocket\refinement1\R1Decoder.scala</R1DecoderSource>
+    <!-- GenC compiles the data structures used by the imperative code. Keep this
          list in sync with gencSources in scala/build.sbt and scala_srcs in native/build.sh. -->
     <BitArraySource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\arrays\BitArray.scala</BitArraySource>
     <UtilsSource>$(RepoRoot)scala\src\main\scala\pocket\datastructure\Utils.scala</UtilsSource>
-    <!-- The functional specification: PocketImperative.scala refers to it in its contracts and ghost
+    <!-- The imperative code refers to the functional specification in its contracts and ghost
          code, so GenC has to read it, but none of it ends up in the C. -->
     <SpecRunLengthEncDecSource>$(RepoRoot)scala\src\main\scala\pocket\specification\RunLengthEncDec.scala</SpecRunLengthEncDecSource>
     <SpecEncoderStateSource>$(RepoRoot)scala\src\main\scala\pocket\specification\EncoderState.scala</SpecEncoderStateSource>

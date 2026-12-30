@@ -19,8 +19,8 @@
    and unpack_bytes copy them into and out of word buffers kept in the handle. In a word, the first
    byte is the most significant one, so the bit order is the same on both sides. */
 
-struct PPCompressor   { EncoderState st; BitArray in; BitArray out; };
-struct PPDecompressor { DecoderState st; BitArray packet; BitArray out; };
+struct PPCompressor   { R2EncoderState st; BitArray in; BitArray out; };
+struct PPDecompressor { R2DecoderState st; BitArray packet; BitArray out; };
 
 static int32_t words_for(int32_t bits) {
     return (int32_t)(((int64_t)bits + 31) >> 5);
@@ -90,7 +90,7 @@ PP_API int32_t pp_compress_output_capacity_bits(int32_t f) {
 
 PP_API void pp_compressor_free(PPCompressor* c) {
     if (!c) return;
-    EncoderState* s = &c->st;
+    R2EncoderState* s = &c->st;
     free(s->lastInput.data.data);
     free(s->mask.data.data);
     free(s->build.data.data);
@@ -106,7 +106,7 @@ PP_API PPCompressor* pp_compressor_create(int32_t f, const uint8_t* initial_mask
     if (f < 1 || f > MAX_F) return NULL;
     PPCompressor* c = (PPCompressor*)calloc(1, sizeof(*c));
     if (!c) return NULL;
-    EncoderState* s = &c->st;
+    R2EncoderState* s = &c->st;
     s->f = f;
     s->lastInput         = alloc_bits(f);
     s->mask              = alloc_bits(f);
@@ -153,7 +153,7 @@ PP_API int32_t pp_compress(PPCompressor* c, const uint8_t* input, int32_t robust
 
 PP_API void pp_decompressor_free(PPDecompressor* d) {
     if (!d) return;
-    DecoderState* s = &d->st;
+    R2DecoderState* s = &d->st;
     free(s->lastInput.data.data);
     free(s->mask.data.data);
     free(s->xt.data.data);
@@ -167,13 +167,13 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     if (f < 1 || f > MAX_F) return NULL;
     PPDecompressor* d = (PPDecompressor*)calloc(1, sizeof(*d));
     if (!d) return NULL;
-    DecoderState* s = &d->st;
+    R2DecoderState* s = &d->st;
     s->f = f;
     s->lastInput = alloc_bits(f);
     s->mask      = alloc_bits(f);
     s->xt        = alloc_bits(f);
     s->sentMask  = alloc_bits(f);
-    /* Sized for the longest vector the encoder makes; pp_decompress grows it for a longer packet. */
+    /* Sized for the longest output vector; pp_decompress_packet grows it for a longer packet. */
     d->packet    = alloc_bits(maxOutputBits(f));
     d->out       = alloc_bits(f);
     if (!s->lastInput.data.data || !s->mask.data.data || !s->xt.data.data ||
@@ -185,13 +185,33 @@ PP_API PPDecompressor* pp_decompressor_create(int32_t f) {
     return d;
 }
 
-PP_API int32_t pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
-                             uint8_t* out) {
+PP_API void pp_packet_lost(PPDecompressor* d) {
+    if (d) packetLost(&d->st);
+}
+
+static int32_t decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                          uint8_t* out, bool padded) {
     if (!d || !packet || !out) return PP_ERR_ARGUMENT;
     if (packet_bits < 0 || packet_bits > MAX_PACKET_BITS) return PP_ERR_ARGUMENT;
+    if (padded && (packet_bits & 7) != 0) return PP_ERR_ARGUMENT;
+    /* packet may be the whole rest of a stream. No output vector is longer than the worst case, so
+       copy no more than that: copying the rest at each call would take quadratic time. */
+    int32_t max_bits = maxOutputBits(d->st.f);
+    if (!padded && packet_bits > max_bits) packet_bits = max_bits;
     if (!ensure_bits(&d->packet, packet_bits)) return PP_ERR_MEMORY;
     pack_bytes(&d->packet, packet, packet_bits);
-    int32_t res = decodeStep(&d->st, &d->packet, &d->out);
+    int32_t res = padded ? decodePacket(&d->st, &d->packet, &d->out)
+                         : decodeStep(&d->st, &d->packet, &d->out);
     if (res >= 0) unpack_bytes(&d->out, out, d->st.f);
     return res;
+}
+
+PP_API int32_t pp_decompress(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                             uint8_t* out) {
+    return decompress(d, packet, packet_bits, out, false);
+}
+
+PP_API int32_t pp_decompress_packet(PPDecompressor* d, const uint8_t* packet, int32_t packet_bits,
+                                    uint8_t* out) {
+    return decompress(d, packet, packet_bits, out, true);
 }

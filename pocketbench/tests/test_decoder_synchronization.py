@@ -1,6 +1,7 @@
 """Exercise the Scala decoder on lost, corrupted, truncated and mislabelled packets without the licensed suite.
 
-The tests on the declared length also run on the other adapters that follow these rules."""
+The tests on lost and corrupted packets also run on the C generated from the Scala, for a known F, and the
+tests on the declared length on the other adapters that follow these rules."""
 
 from __future__ import annotations
 
@@ -13,8 +14,11 @@ DECODED, FAILED, LOST = records.STATUS_DECODED, records.STATUS_UNDECODABLE, reco
 SYNC, MASK_ONLY, INPUT_ONLY = 0x50, 0x40, 0x10  # f_t and r_t, f_t, r_t; all with R_t = 0
 UNKNOWN_F, KNOWN_F = 0, 1
 SCALA = "pocketplus-scala"
+GENERATED_C = "pocketplus"  # it has to be given F
 stops_at_invalid_lengths = pytest.mark.parametrize("impl", [SCALA, "reference-c", "pocketrust-u64"])
-known_or_not = pytest.mark.parametrize("f", [UNKNOWN_F, KNOWN_F], ids=["F-unknown", "F-known"])
+known_or_not = pytest.mark.parametrize(
+    ("impl", "f"), [(SCALA, UNKNOWN_F), (SCALA, KNOWN_F), (GENERATED_C, KNOWN_F)],
+    ids=["F-unknown", "F-known", f"{GENERATED_C}-F-known"])
 
 # Inputs of one bit, with M_0 = 0. The third packet decodes to 0 instead of 1 from the state after the first.
 FLAGS = [SYNC, 0x20, 0x60, SYNC, 0x00]
@@ -23,25 +27,25 @@ FIELDS = [bytes([i << 7]) for i in INPUTS]
 
 
 @known_or_not
-def test_all_packets_received(f, tmp_path):
-    assert _decode(f, _packets(tmp_path), tmp_path) == (1, FIELDS)
+def test_all_packets_received(impl, f, tmp_path):
+    assert _decode(f, _packets(tmp_path), tmp_path, impl) == (1, FIELDS)
 
 
 @known_or_not
 @pytest.mark.parametrize("missed", ["lost", "corrupted"])
-def test_nothing_is_decoded_from_a_missed_packet_to_the_next_synchronization(f, missed, tmp_path):
+def test_nothing_is_decoded_from_a_missed_packet_to_the_next_synchronization(impl, f, missed, tmp_path):
     """All packets have R_t = 0, and the mask changes at the missed step: V_t = 0 does not cover the loss."""
     packets = _packets(tmp_path)
     if missed == "lost":
         packets[1], status = records.Record(1, 0, b""), LOST
     else:
         packets[1], status = records.Record(0, 10, b"\xff\xc0"), FAILED
-    assert _decode(f, packets, tmp_path) == (1, [FIELDS[0], status, FAILED, *FIELDS[3:]])
+    assert _decode(f, packets, tmp_path, impl) == (1, [FIELDS[0], status, FAILED, *FIELDS[3:]])
 
 
 @known_or_not
-def test_nothing_is_decoded_before_the_first_synchronization(f, tmp_path):
-    assert _decode(f, _packets(tmp_path)[1:], tmp_path) == (1, [FAILED, FAILED, *FIELDS[3:]])
+def test_nothing_is_decoded_before_the_first_synchronization(impl, f, tmp_path):
+    assert _decode(f, _packets(tmp_path)[1:], tmp_path, impl) == (1, [FAILED, FAILED, *FIELDS[3:]])
 
 
 def test_a_packet_with_the_mask_alone_is_not_decoded_first(tmp_path):
@@ -56,7 +60,7 @@ def test_a_packet_with_the_input_alone_is_decoded_but_does_not_synchronize(tmp_p
 
 
 @known_or_not
-def test_a_packet_is_decoded_after_a_loss_that_its_robustness_covers(f, tmp_path):
+def test_a_packet_is_decoded_after_a_loss_that_its_robustness_covers(impl, f, tmp_path):
     """With R_t = 1, a packet is decoded when the one before it was lost, and not when two were (the mask
     changes at each of the steps before, so V_t = R_t)."""
     f_bits, flags = 8, [0x51, 0x51, 0x01, 0x01, 0x01, 0x01]
@@ -65,13 +69,14 @@ def test_a_packet_is_decoded_after_a_loss_that_its_robustness_covers(f, tmp_path
     lost = records.Record(1, 0, b"")
     known = f_bits if f == KNOWN_F else UNKNOWN_F
     one = [*packets[:3], lost, *packets[4:]]
-    assert _decode(known, one, tmp_path) == (8, [*fields[:3], LOST, *fields[4:]])
+    assert _decode(known, one, tmp_path, impl) == (8, [*fields[:3], LOST, *fields[4:]])
     two = [*packets[:3], lost, lost, packets[5]]
-    assert _decode(known, two, tmp_path) == (8, [*fields[:3], LOST, LOST, FAILED])
+    assert _decode(known, two, tmp_path, impl) == (8, [*fields[:3], LOST, LOST, FAILED])
 
 
-def test_a_synchronization_packet_for_another_f_is_refused(tmp_path):
-    assert _decode(2, _packets(tmp_path)[:1], tmp_path) == (2, [FAILED])
+@pytest.mark.parametrize("impl", [SCALA, GENERATED_C])
+def test_a_synchronization_packet_for_another_f_is_refused(impl, tmp_path):
+    assert _decode(2, _packets(tmp_path)[:1], tmp_path, impl) == (2, [FAILED])
 
 
 def test_f_is_read_from_a_packet_cut_after_the_count(tmp_path):

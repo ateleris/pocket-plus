@@ -34,11 +34,13 @@ def decompress_sequence(stream, n: int, count: int) -> list[list[bool]]:
     Each packet starts on a byte boundary: the decoder reports the bits it consumed, and the
     padding up to the next byte is skipped."""
     data = pack_bits(stream)
+    max_bits = output_capacity_bits(n)  # no packet is longer, so do not copy the rest of the stream
     dec = Decompressor(n)
     try:
         out, offset = [], 0
         for _ in range(count):
-            vec, used = dec.decompress(data[offset // BITS_PER_BYTE:], len(stream) - offset)
+            window = data[offset // BITS_PER_BYTE:(offset + max_bits + 7) // BITS_PER_BYTE]
+            vec, used = dec.decompress(window, min(max_bits, len(stream) - offset))
             out.append(vec)
             offset += used
             offset += -offset % BITS_PER_BYTE

@@ -104,6 +104,10 @@ jobs:
           # VCs checked at once: see N_THREADS in python/pocketplus/verify.py. The step logs the
           # CPUs and memory of the runner, to choose it from.
           POCKETPLUS_VERIFY_PARALLEL: "4"
+          # The runner has 12 GiB of memory, but the JVM lets its heap grow to 15.7 GB by default: the
+          # garbage collector then stalls the solvers until they time out. This is for all the workers,
+          # which are threads of one JVM, as is Princess. z3 and cvc5 are other processes.
+          SBT_OPTS: -Xmx6g
         run: |
           printf 'Verifying %s VCs at once, on %s CPUs and %s of memory\n' \
             "$POCKETPLUS_VERIFY_PARALLEL" "$(nproc)" \

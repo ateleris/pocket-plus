@@ -18,6 +18,7 @@ on:
           - reference-cpp
           - pocketrust-u32
           - pocketrust-u64
+          - pocketplus
           - pocketplus-scala
       mode:
         description: Conformance phase
@@ -67,7 +68,7 @@ jobs:
           IMPL: ${{ inputs.implementation }}
         run: |
           tools=(age unzip)
-          if [ "$IMPL" = all ] || [[ "$IMPL" == reference-* ]]; then tools+=(gcc g++ make); fi
+          if [ "$IMPL" = all ] || [ "$IMPL" = pocketplus ] || [[ "$IMPL" == reference-* ]]; then tools+=(gcc g++ make); fi
           for tool in "${tools[@]}"; do
             if ! command -v "$tool" >/dev/null 2>&1; then
               echo "::error::$tool is required on the self-hosted runner"
@@ -138,7 +139,7 @@ jobs:
           conformance_data_dir = "$CONFORMANCE_DATA_DIR"
           EOF
           if [ "$IMPL" = all ]; then
-            impls=(reference-c reference-cpp pocketrust-u32 pocketrust-u64)
+            impls=(reference-c reference-cpp pocketrust-u32 pocketrust-u64 pocketplus)
           elif [ "$IMPL" = pocketplus-scala ]; then
             impls=()
           else

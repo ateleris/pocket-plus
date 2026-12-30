@@ -19,6 +19,7 @@ ERR_CAPACITY = -1
 ERR_MALFORMED = -2
 ERR_ARGUMENT = -3
 ERR_MEMORY = -4
+ERR_NOT_GUARANTEED = -5
 
 
 if sys.platform == "win32":
@@ -68,8 +69,12 @@ def _load():
     lib.pp_decompressor_create.restype = c_void_p
     lib.pp_decompressor_free.argtypes = [c_void_p]
     lib.pp_decompressor_free.restype = None
+    lib.pp_packet_lost.argtypes = [c_void_p]
+    lib.pp_packet_lost.restype = None
     lib.pp_decompress.argtypes = [c_void_p, _BYTE_P, c_int32, _BYTE_P]
     lib.pp_decompress.restype = c_int32
+    lib.pp_decompress_packet.argtypes = lib.pp_decompress.argtypes
+    lib.pp_decompress_packet.restype = c_int32
     return lib
 
 
@@ -90,9 +95,9 @@ def unpack_bits(data, nbits: int) -> list[bool]:
     return [bool(data[i >> 3] & (0x80 >> (i & 7))) for i in range(nbits)]
 
 
-def _buf(data: bytes, size: int) -> "ctypes.Array":
-    """A C buffer of size bytes (at least one) holding data."""
-    arr = (c_uint8 * max(size, 1))()
+def _buf(data: bytes) -> "ctypes.Array":
+    """Copy data into a non-null C buffer, including for an empty packet."""
+    arr = (c_uint8 * max(len(data), 1))()
     ctypes.memmove(arr, data, len(data))
     return arr
 
@@ -115,12 +120,11 @@ class Compressor:
     def __init__(self, n: int, initial_mask=None):
         """Starts a stream of n-bit vectors with initial mask M_0 (all zero if None)."""
         self.n = n
-        self._nb = bytes_per_vector(n)
         mask = None
         if initial_mask is not None:
             if len(initial_mask) != n:
                 raise ValueError("mask length must equal n")
-            mask = _buf(pack_bits(initial_mask), self._nb)
+            mask = _buf(pack_bits(initial_mask))
         self._h = _lib.pp_compressor_create(n, mask)
         if not self._h:
             raise ValueError(f"pp_compressor_create failed for n={n}")
@@ -131,7 +135,7 @@ class Compressor:
         if len(vector) != self.n:
             raise ValueError("vector length must equal n")
         out = (c_uint8 * ((self._cap + 7) // 8))()
-        bitlen = int(_lib.pp_compress(self._h, _buf(pack_bits(vector), self._nb), robustness,
+        bitlen = int(_lib.pp_compress(self._h, _buf(pack_bits(vector)), robustness,
                                       new_mask_flag, send_mask_flag, uncompressed_flag,
                                       out, self._cap))
         if bitlen < 0:
@@ -151,18 +155,43 @@ class Decompressor:
     def __init__(self, n: int):
         self.n = n
         self._nb = bytes_per_vector(n)
+        self._cap = output_capacity_bits(n)
         self._h = _lib.pp_decompressor_create(n)
         if not self._h:
             raise ValueError(f"pp_decompressor_create failed for n={n}")
 
     def decompress(self, packet: bytes, packet_bits: int):
         """Decodes the output vector at the front of the first packet_bits bits of packet (packed
-        MSB first). Returns (reconstructed_bits, bits_consumed)."""
+        MSB first). Returns (reconstructed_bits, bits_consumed). A packet that is rejected raises
+        ValueError and counts as missed."""
+        return self._decode(packet, packet_bits, padded=False)
+
+    def decompress_packet(self, packet: bytes):
+        """Decode one byte-delimited packet and check its zero padding before updating state.
+
+        Returns (reconstructed_bits, bits_consumed), excluding the padding.
+        """
+        return self._decode(packet, 8 * len(packet), padded=True)
+
+    def packet_lost(self):
+        """Counts the packet of this time step as lost. Without this call for each packet that does not
+        arrive, the next vectors can be wrong. A packet that is rejected is counted already."""
+        _lib.pp_packet_lost(self._h)
+
+    def _decode(self, packet: bytes, packet_bits: int, *, padded: bool):
+        if not 0 <= packet_bits <= min(8 * len(packet), 2**31 - 1):
+            raise ValueError("packet_bits out of range")
+        if padded:
+            # The decoder must see the entire packet to reject excess padding.
+            decode = _lib.pp_decompress_packet
+        else:
+            decode = _lib.pp_decompress
+            packet_bits = min(packet_bits, self._cap)
+        nbytes = (packet_bits + 7) // 8
         out = (c_uint8 * self._nb)()
-        used = int(_lib.pp_decompress(self._h, _buf(packet, (packet_bits + 7) // 8), packet_bits,
-                                      out))
+        used = int(decode(self._h, _buf(packet[:nbytes]), packet_bits, out))
         if used < 0:
-            raise ValueError(f"pp_decompress failed with error {used}")
+            raise ValueError(f"{decode.__name__} failed with error {used}")
         return unpack_bits(out, self.n), used
 
     def close(self):

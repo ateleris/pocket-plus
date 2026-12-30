@@ -58,7 +58,7 @@ object RunLengthEncDec {
   }.ensuring(res => res.size == b.size)
 
   /** Inverse of bitExtractionMsbFirst: writes `bits` in scan order at the indexes where b is one, scanning from the MSB. */
-  private def bitInsertionMsbFirst(base: List[Boolean], b: List[Boolean], bits: List[Boolean]): List[Boolean] = {
+  private[specification] def bitInsertionMsbFirst(base: List[Boolean], b: List[Boolean], bits: List[Boolean]): List[Boolean] = {
     require(base.size == b.size && bits.size == hammingWeight(b))
     b match {
       case Nil() => Nil()

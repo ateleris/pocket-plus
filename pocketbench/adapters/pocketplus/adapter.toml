@@ -1,5 +1,5 @@
 name        = "pocketplus"
-language    = "C (pocketplus GenC)"
+language    = "C (pocketplus GenC, refinement R2)"
 source      = "../pocketplus"
 build       = "make SOURCE={source}"
 entrypoint  = "build/adapter"

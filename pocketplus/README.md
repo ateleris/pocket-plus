@@ -5,7 +5,8 @@ POCKET+ / CCSDS 124.0-B-1 lossless housekeeping-telemetry codec, formally specif
 in a small C ABI, and exercised from Python.
 
 ```
-scala/src/main/scala/pocket/PocketImperative.scala   the imperative codec the C is generated from (Stainless-verifiable, GenC-compatible)
+scala/src/main/scala/pocket/refinement2/   mutable codec state and GenC entry points
+scala/src/main/scala/pocket/imperative/    low-level bit, COUNT and RLE readers and writers
 native/                  C project: GenC output + hand-written shared-library shim (pp_* API)
 tools/solvers/bin/       z3 and cvc5 for verification — downloaded by install_solvers.sh, git-ignored
 python/                  Python project: ctypes interop + pytest round-trip suite
@@ -39,10 +40,8 @@ Open `pocket-plus.slnx`. The first time, accept VS's prompt to create the virtua
 `python/requirements.txt` (or it is created automatically on first build).
 
 **Build Solution** in **Debug** or **Release**:
-  1. regenerates `native/generated/pocketplus.{c,h}` from `scala/src/main/scala/pocket/PocketImperative.scala`, the
-     `BitArray` it is built on (`scala/src/main/scala/pocket/datastructure/`), the specification its contracts
-     refer to (`specification/`) and the lemmas of its proofs (`PocketExecSpecLemmas.scala`,
-     `ListLemmas.scala`), only when the Scala changed — incremental,
+  1. regenerates `native/generated/pocketplus.{c,h}` when the Scala inputs change. The
+     `gencSources` list in `scala/build.sbt` includes the R2 entry points and their dependencies,
   2. compiles `pocketplus.dll` with ClangCL,
   3. runs the Python `pytest` interop suite, excluding the slow `verify` test (a failing test fails
      the build).
@@ -98,9 +97,22 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
 
 ## Notes
 
+- `pp_compress` writes one packet and returns its length in bits. After `PP_ERR_CAPACITY`,
+  the caller can retry the same packet with a larger buffer.
+- For a byte-delimited packet use `pp_decompress_packet` (Python `Decompressor.decompress_packet`).
+  It checks that at most seven bits remain and that they are all zero. For a stream use
+  `pp_decompress` (Python `Decompressor.decompress`). It accepts any suffix. Both return the
+  number of bits consumed, excluding padding.
+- **Lost packets** (green book 3.3.4). Call `pp_packet_lost` (Python `Decompressor.packet_lost`) once
+  for each packet that does not arrive. After at most V_t >= R_t losses in a row, the packet of step t
+  decodes as if nothing was lost. After more, or at the start, the decoder rejects each packet whose
+  vector is not guaranteed, with `PP_ERR_NOT_GUARANTEED` or, if it does not even parse with the old
+  mask, `PP_ERR_MALFORMED`. A rejected packet counts as missed without another call. A packet that
+  carries the full mask and the raw input (f_t = r_t = 1) synchronises the decoder again. The caller
+  has to detect the losses: without the calls, the decoder can return a wrong vector.
 - The codec API the DLL exports (`pp_compressor_create`, `pp_compress`, `pp_decompressor_create`,
-  `pp_decompress`, …) is hand-written in `native/src/pp_shim.c` around the entry points of
-  `PocketImperative.scala`. It allocates the state buffers once per stream, checks every argument
+  `pp_decompress`, …) is hand-written in `native/src/pp_shim.c` around the entry points in
+  `pocket.refinement2`. It allocates the state buffers once per stream, checks every argument
   before calling the generated code, and takes vectors packed MSB first into bytes. The GenC output
   in `native/generated/` is never hand-edited. It is committed, so that each commit shows how the C
   changes: build before committing a change to the Scala, and commit the regenerated files with it.
@@ -110,9 +122,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   version 14; `build.sh` probes for it). The flag set is defined twice — `std`/`warn` in
   `native/build.sh` and `PPClangOptions` in `native/pocketplus.vcxproj` — and the two must be kept
   in sync. C99 rather than C11 because the GenC output relies on variable-length arrays, which C11
-  demotes to optional. Two warnings are waived for `native/generated/pocketplus.c` only (it is
-  machine-written): `-Wno-parentheses` and, until the step bodies of `PocketImperative.scala` are
-  written, `-Wno-unused-parameter`. Every platform builds with the gate on, and CI adds a second
+  demotes to optional. Only `-Wparentheses` is waived for the machine-written
+  `native/generated/pocketplus.c`. Every platform builds with the gate on, and CI adds a second
   Linux pass with `CC=clang` — gcc and clang warn about disjoint things.
 - **MISRA C:2023.** The `Coding standards` workflow (`.github/workflows/coding-standards.yml`) runs
   the MISRA C:2023 queries of
@@ -121,6 +132,15 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   guideline in the job summary and in code scanning, and fails only on a violation of a mandatory
   guideline: the GenC output does violate required and advisory ones (it has functions with several
   `return`, for one).
+- **Speed on a LEON3.** `native/leon3/run.py` runs the generated C on a simulated LEON3, a 32-bit SPARC V8
+  processor for space, and gives the cycles that a packet takes. The simulator is
+  [SIS](https://gitlab.rtems.org/rtems/tools/rtems-sis) of RTEMS (GPL-3.0), which
+  `native/leon3/install-sis.sh` builds; the compiler is the package `gcc-sparc64-linux-gnu` of Debian and
+  Ubuntu. The `LEON3` workflow (`.github/workflows/leon3.yml`) fails when a packet takes 5% more cycles than in
+  `native/leon3/baseline.json`, and when the packets are not the ones of the host, which has the other byte
+  order. After a change of speed that is wanted, run `run.py --update` and commit the new baseline. With
+  `--reference`, it also times the [reference C](https://github.com/tanagraspace/ccsds124) on the same input
+  vectors, to compare. The cycles are estimates for a few inputs, not a bound of the worst case.
 - **32-bit builds.** The flight target is 32-bit; `build.sh` honours `CC`, so
   `CC="cc -m32" ./native/build.sh` produces an i386 library (the dev container ships
   `gcc-multilib`/`libc6-dev-i386` on x86 hosts for this; CI does the same). It is a *compile* gate
@@ -129,8 +149,8 @@ env/bin/python -m pytest -m verify         # Stainless verification gate (slow)
   i386 container. The codec itself is word-size agnostic — every value in the generated code and
   the shim is `int32_t`/`uint16_t`/`uint8_t`/`bool`, and the ctypes binding passes only opaque
   handles, byte buffers and `int32_t`/`bool` scalars, never a struct layout.
-- The verification gate is **red by design today**: the Scala carries no verification invariants yet,
-  so the array-bounds / overflow / termination VCs are unproven. It turns green as invariants are added.
+- The verification gate is **green**: every VC is proved. CI runs it on Linux and fails if a VC is
+  invalid or not proved, so a change to the Scala has to keep its proofs working.
 - To regenerate or verify outside VS, run the sbt commands that `build/Stainless.targets` and
   `python/pocketplus/verify.py` use, from `scala/`: `sbt genc` (writes `native/generated/`) and
   `sbt verify/clean verify/compile` (or `python -m pocketplus.verify`).

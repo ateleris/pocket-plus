@@ -58,7 +58,7 @@ ADAPTERS = [
          uab_encoder_matches=True, uab_decoder_matches=True),
     Spec("pocketrust-u64", "64-bit blocks", "65535", sub_byte_f=True,
          uab_encoder_matches=True, uab_decoder_matches=True),
-    Spec("pocketplus", "-O3", "bool-per-bit", sub_byte_f=True,
+    Spec("pocketplus", "-O3", "bit by bit", sub_byte_f=True,
          uab_encoder_matches=True, uab_decoder_matches=False),
     Spec("pocketplus-scala", "JVM", "functional specification", sub_byte_f=True,
          uab_encoder_matches=True, uab_decoder_matches=True,

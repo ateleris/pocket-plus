@@ -103,6 +103,16 @@ object PocketExecSpecLemmas {
     lemmaZerosPrefixUnique(leading.size, rest, n, Cons(ONE, tl))
   }.ensuring(_ => splitLeadingZeros(List.fill(n)(ZERO) ++ Cons(ONE, tl)) == (List.fill(n)(ZERO), Cons(ONE, tl)))
 
+  /** A run of zeros with no following one produces just the terminator. */
+  @ghost @inlineOnce @opaque
+  def lemmaRunLengthEncodeZeros(n: BigInt): Unit = {
+    require(0 <= n && n <= MAX_F)
+    val zeros = List.fill(n)(ZERO)
+    val (leading, rest) = splitLeadingZeros(zeros)
+    ListSpecs.rightUnitAppend(zeros)
+    lemmaZerosPrefixUnique(leading.size, rest, n, Nil[Boolean]())
+  }.ensuring(_ => runLengthEncode(List.fill(n)(ZERO)) == List(ONE, ZERO))
+
   /** One step of the run-length encoding: n zeros and a one are encoded as COUNT(n + 1), followed by the
     * encoding of what comes after. */
   @ghost @inlineOnce @opaque

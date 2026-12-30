@@ -30,9 +30,28 @@ JAVA_OPTS="-Xss512m -Dparallel=${PARALLEL:-2} ${JAVA_OPTS:-}" stainless\
   ./src/main/scala/pocket/specification/Decoder.scala\
   ./src/main/scala/pocket/specification/RoundTripProof.scala\
   ./src/main/scala/pocket/specification/RobustnessProof.scala\
+  ./src/main/scala/pocket/specification/SynchronizationProof.scala\
   ./src/main/scala/pocket/specification/EntryPoints.scala\
   ./src/main/scala/pocket/PocketImperative.scala\
   ./src/main/scala/pocket/imperative/RunLengthEncDecMut.scala\
+  ./src/main/scala/pocket/imperative/CountReader.scala\
+  ./src/main/scala/pocket/imperative/RunLengthReader.scala\
+  ./src/main/scala/pocket/refinement2/ChangeHistory.scala\
+  ./src/main/scala/pocket/refinement2/EncoderVectors.scala\
+  ./src/main/scala/pocket/refinement2/Extraction.scala\
+  ./src/main/scala/pocket/refinement2/Insertion.scala\
+  ./src/main/scala/pocket/refinement2/DecoderVectors.scala\
+  ./src/main/scala/pocket/refinement2/PacketHeader.scala\
+  ./src/main/scala/pocket/refinement2/PacketWriter.scala\
+  ./src/main/scala/pocket/refinement2/PacketReader.scala\
+  ./src/main/scala/pocket/refinement2/FlagHistory.scala\
+  ./src/main/scala/pocket/refinement2/Clock.scala\
+  ./src/main/scala/pocket/refinement2/R2EncoderState.scala\
+  ./src/main/scala/pocket/refinement2/R2DecoderState.scala\
+  ./src/main/scala/pocket/refinement2/R2Encoder.scala\
+  ./src/main/scala/pocket/refinement2/R2DecoderProof.scala\
+  ./src/main/scala/pocket/refinement2/R2Decoder.scala\
+  ./src/main/scala/pocket/refinement2/R2RoundTripProof.scala\
   ./src/main/scala/pocket/PocketExecSpecLemmas.scala\
   ./src/main/scala/pocket/ListLemmas.scala\
   ./src/main/scala/pocket/datastructure/arrays/BitArray.scala\

@@ -3,12 +3,10 @@
  * See run-eva.sh.
  *
  * Eva analyzes a whole program from an entry point, here eva_main. This driver calls each exported
- * function of pocketplus.h from every state that satisfies its precondition in
- * PocketImperative.scala, so that an alarm of Eva is an undefined behavior that a caller respecting
- * the Scala contract can reach, or an imprecision of the analysis. Only this file is trusted to state
- * the preconditions: the generated C has them as `assert`s when they are executable, which Eva
- * checks, but not the ghost ones (BitArray.valid and the invariants of the states), which are
- * established here.
+ * function of pocketplus.h from every state that satisfies its Scala precondition. An alarm can
+ * indicate undefined behavior reachable by a caller respecting the contract or an imprecision of
+ * the analysis. Eva checks the executable preconditions emitted as assertions in the generated C.
+ * This driver establishes the ghost preconditions (BitArray.valid and the state invariants).
  *
  * The buffers have exactly the size that their BitArray declares, so that Eva reports an access
  * past the end of one. This is why the size of the vectors is a constant: with one driver for every
@@ -29,7 +27,6 @@
 #define MAX_F            65535
 #define MAX_R            7
 #define HISTORY_VECTORS  7
-#define ALL_SLOTS_ZERO   127
 #define T_SATURATION     16
 #define LOSS_SATURATION  16
 
@@ -90,18 +87,17 @@ static uint32_t enc_yt[F_WORDS];
 static uint32_t enc_input[F_WORDS];
 static uint32_t enc_out[OUT_WORDS];
 
-/* Any state that satisfies encoderInvariant. */
-static EncoderState any_encoder_state(void) {
-    EncoderState st;
+/* Any state that satisfies R2EncoderState.invariant. */
+static R2EncoderState any_encoder_state(void) {
+    R2EncoderState st;
     st.f = PP_EVA_F;
     st.t = Frama_C_interval(0, T_SATURATION);
     st.lastInput = any_bits(enc_last_input, F_WORDS, PP_EVA_F);
     st.mask = any_bits(enc_mask, F_WORDS, PP_EVA_F);
     st.build = any_bits(enc_build, F_WORDS, PP_EVA_F);
     st.changeHistory = any_bits(enc_change_history, HISTORY_WORDS, 32 * HISTORY_WORDS);
-    st.changeHistoryZero = (uint8_t)Frama_C_interval(0, ALL_SLOTS_ZERO);
     st.historyHead = Frama_C_interval(0, HISTORY_VECTORS - 1);
-    st.zeroRunBeyond = Frama_C_interval(0, 8);
+    st.changeHistoryZero = (uint16_t)Frama_C_interval(0, 65535);
     st.newMaskHistory = (uint16_t)Frama_C_interval(0, 65535);
     st.xt = any_bits(enc_xt, F_WORDS, PP_EVA_F);
     st.yt = any_bits(enc_yt, F_WORDS, PP_EVA_F);
@@ -109,15 +105,22 @@ static EncoderState any_encoder_state(void) {
 }
 
 static void check_encoder_init(void) {
-    EncoderState st = any_encoder_state();
+    R2EncoderState st = any_encoder_state();
     BitArray initial_mask = any_bits(enc_input, F_WORDS, PP_EVA_F);
     encoderInit(&st, &initial_mask);
+}
+
+/* The state update is independent of the send-mask and uncompressed flags. */
+static void check_encoder_update(void) {
+    R2EncoderState st = any_encoder_state();
+    BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
+    advanceEncoder(&st, &input, any_bool());
 }
 
 /* One step from any state, with the robustness level r. Either f_t and r_t are set, or t > r
    (blue book 3.3.2 c) and d)). */
 static void check_encode_step(int32_t r, int32_t out_size) {
-    EncoderState st = any_encoder_state();
+    R2EncoderState st = any_encoder_state();
     BitArray input = any_bits(enc_input, F_WORDS, PP_EVA_F);
     BitArray out = any_bits(enc_out, OUT_WORDS, out_size);
     bool new_mask = any_bool();
@@ -138,45 +141,60 @@ static uint32_t dec_sent_mask[F_WORDS];
 static uint32_t dec_packet[OUT_WORDS];
 static uint32_t dec_out[F_WORDS];
 
-/* Any state that satisfies decoderInvariant. */
-static DecoderState any_decoder_state(void) {
-    DecoderState st;
+/* Any state that satisfies R2DecoderState.invariant. */
+static R2DecoderState any_decoder_state(void) {
+    R2DecoderState st;
     st.f = PP_EVA_F;
     st.t = Frama_C_interval(0, T_SATURATION);
     st.lastInput = any_bits(dec_last_input, F_WORDS, PP_EVA_F);
     st.mask = any_bits(dec_mask, F_WORDS, PP_EVA_F);
-    st.unknownMasks = Frama_C_interval(0, LOSS_SATURATION);
-    st.unknownInputs = Frama_C_interval(0, LOSS_SATURATION);
+    st.missed = Frama_C_interval(0, LOSS_SATURATION);
     st.xt = any_bits(dec_xt, F_WORDS, PP_EVA_F);
     st.sentMask = any_bits(dec_sent_mask, F_WORDS, PP_EVA_F);
+    st.header.vt = Frama_C_interval(0, 15); /* scratch: every step writes it before reading it */
+    st.header.ft = any_bool();
+    st.header.rt = any_bool();
+    st.header.maskAgrees = any_bool();
+    st.header.changesAgree = any_bool();
     return st;
 }
 
 static void check_decoder_init(void) {
-    DecoderState st = any_decoder_state();
+    R2DecoderState st = any_decoder_state();
     decoderInit(&st);
+}
+
+static void check_packet_lost(void) {
+    R2DecoderState st = any_decoder_state();
+    packetLost(&st);
 }
 
 /* One step from any state, on any packet of packet_size bits: the decoder has no precondition on
    the content of the packet. */
 static void check_decode_step(int32_t packet_size) {
-    DecoderState st = any_decoder_state();
+    R2DecoderState st = any_decoder_state();
     BitArray packet = any_bits(dec_packet, OUT_WORDS, packet_size);
     BitArray out = any_bits(dec_out, F_WORDS, PP_EVA_F);
-    decodeStep(&st, &packet, &out);
+    if ((packet_size & 7) == 0 && any_bool()) {
+        decodePacket(&st, &packet, &out);
+    } else {
+        decodeStep(&st, &packet, &out);
+    }
 }
 
 /* ---- entry point ---- */
 
 /* Sizes of an output or of a packet: empty, too small for anything, and the worst case of a vector. */
-static const int32_t sizes[] = { 0, 1, 2, 9, OUT_BITS - 1, OUT_BITS };
+static const int32_t sizes[] = { 0, 1, 2, 8, 9, OUT_BITS - 1, OUT_BITS };
 #define SIZES ((int32_t)(sizeof(sizes) / sizeof(sizes[0])))
 
 void eva_main(void) {
     check_layout();
     check_encoder_init();
     check_decoder_init();
-    /*@ loop unroll 6; */ /* SIZES */
+    check_packet_lost();
+    check_encoder_update();
+    /*@ loop unroll 7; */ /* SIZES */
     for (int32_t i = 0; i < SIZES; i++) {
         check_run_length(sizes[i]);
         check_decode_step(sizes[i]);

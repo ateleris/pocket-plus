@@ -46,11 +46,11 @@ The core is written twice, in two subsets of Scala that Stainless verifies:
 | | Functional specification | Imperative implementation |
 |---|---|---|
 | State | immutable record passed to and returned by each step | caller-allocated struct mutated in place (the context object of R-PERF-07) |
-| Integers | unbounded `BigInt` | 32-bit `Int` and `UByte` bytes, compiled to `int32_t` and `uint8_t` in C; absence of overflows checked by Stainless (`strict-arithmetic`) |
-| Bit vectors | singly linked lists of booleans, MSB first; bits are `Boolean`s; induction is the main proof tool | packed `UByte` bytes with explicit bit lengths; bits are machine bits |
+| Integers | unbounded `BigInt` | `Int`, `UInt` and `UShort` compiled to `int32_t`, `uint32_t` and `uint16_t` in C. Stainless checks overflows (`strict-arithmetic`). |
+| Bit vectors | singly linked lists of booleans, MSB first; bits are `Boolean`s; induction is the main proof tool | packed `UInt` words with explicit bit lengths; bits are machine bits |
 | Step | pure function `(state, input, flags) → (output, state')` | procedure writing into a caller-provided output buffer and updating the state in place |
-| History | what the definitions need: the last 15 change vectors and new-mask flags (enough for any R_t), exact `t` | 8 change vectors and a zero-run counter, 15 flag bits, saturating `t` (green book table 5-1) |
-| Control flow | recursion over lists | loops with invariants, no recursion |
+| History | what the definitions need: the last 15 change vectors and new-mask flags (enough for any R_t), exact `t` | 7 previous change vectors, 15 zero flags, 15 new-mask flags, saturating `t` |
+| Control flow | recursion over lists | tail calls compiled to loops by GenC |
 | Role | object of the functional proofs; oracle for random cross-validation | source of the generated C; object of the safety proofs; subject of the acceptance tests |
 
 The proofs follow this split. Each property is proven once, on the functional specification. A refinement theorem then shows that the imperative implementation is behaviorally equivalent to it: a relation links every imperative state to the functional state it represents, and every entry point of the API produces the same bits as its functional counterpart and lands in a related state. Through this theorem every functional property transfers to the imperative implementation (_Lifted properties_ below). Only memory safety, frame conditions, and termination, are proven again directly on the imperative code.
@@ -68,7 +68,7 @@ The following properties will be proven with Stainless to show for arbitrarily m
 | **Validity checks** | the decoder is a total function: every packet is either decoded or rejected as non-compliant, rejection leaves the decoder state unchanged, and the rejection cases are exactly the validity conditions (green book 3.3.6, corrected where needed). This list is the one R-SYS-05 and R-SYS-06 refer to. |
 | **Round-trip (single step)** | decoding the output vector of a step from the synchronised decoder state yields the input vector and the next synchronised decoder state. As a corollary, every output vector produced by the encoder passes every validity check (completeness). |
 | **Round-trip (multiple steps)** | by induction, any sequence of input vectors and user flags, including raw steps where the input vector is sent instead of the output vector (red book clause 6), is reconstructed exactly in the absence of losses of vectors. |
-| **Refinement** | the imperative encoder and decoder implement the functional specification: a relation links each imperative state to the functional state it represents (the imperative state is lossy: 8 change vectors and a counter instead of 15, a saturating t), and every entry point of the C API (encoder init, initial mask, compress step, mask-update-only step for red book clause 6; decoder init, decode step, loss signal) produces the same bits as its functional counterpart and lands in a related state. Bit-exactness across platforms (R-PORT-01) follows. |
+| **Refinement** | the imperative encoder and decoder implement the functional specification: a relation links each imperative state to the functional state it represents (both states project to R1), and every entry point of the C API (encoder init, initial mask, compress step, mask-update-only step for red book clause 6; decoder init, decode step, loss signal) produces the same bits as its functional counterpart and lands in a related state. Bit-exactness across platforms (R-PORT-01) follows. |
 | **Lifted properties** | corollaries of Refinement, stated and proven for the imperative implementation so that D9 can map each requirement to a theorem about the delivered code: round-trip (single and multiple steps), validity-check totality and completeness, and the output size bound and robustness if proven. The multi-step case is one induction over call sequences, using that every call preserves the imperative state invariant. |
 | **Imperative safety** | the imperative implementation has no out-of-bounds access, no integer overflow or wraparound, terminates, and uses no recursion and no heap allocation (R-DES-05, R-PERF-04, R-PERF-05); it uses no division at all, as R-PERF-03 requires, so in particular no division by zero. Frame conditions: input buffers are never written, the output never exceeds the caller-provided capacity (checked at run time against the capacity, with an error code on overflow, so this does not depend on the size bound), and a rejected packet leaves the decoder state unchanged (R-PERF-07). |
 | **Output size bound (stretch)** | every output vector has at most 9.5·F + 44 bits (green book table 5-1); this sets the static buffer sizes of the C API. A somewhat larger bound of the same order may be proven instead if it is markedly easier; the C API then sizes its buffers from the bound actually proven. |
@@ -126,7 +126,7 @@ Body of `paramsInvariant`:
 && (dts.forall(dv => dv.size == f) && dts.size == min(t, 15)) // last min(t,15) D_t's, newest first: enough history to compute both X_t (first R_t of them) and C_t (5.3.2.2, eq. 14) for any R_t
 ```
 
-The decoder state, `DecoderState`, carries no user-specified parameter: the blue book guarantees that M_0, R_t, p_t, f_t and r_t are all recoverable from the output vectors (section 3.1 and the note of 3.3.2). Given F, the decoder only needs the last reconstructed vector and a mask synchronised with the encoder's (2.1 a and b); F is fixed when the state is created (see `docs/questions.md`). `decoderView` projects an encoder state onto the fields the decoder can track, and `inSync` states that the decoder holds the encoder's view; the round-trip properties are stated with it.
+The decoder state, `DecoderState`, carries no user-specified parameter: the blue book guarantees that M_0, R_t, p_t, f_t and r_t are all recoverable from the output vectors (section 3.1 and the note of 3.3.2). Given F, the decoder only needs the last reconstructed vector and a mask synchronised with the encoder's (2.1 a and b); F is fixed when the state is created. `decoderView` projects an encoder state onto the fields the decoder can track, and `inSync` states that the decoder holds the encoder's view; the round-trip properties are stated with it.
 
 ```scala
 case class DecoderState(t: BigInt, f: BigInt, itMinusOne: List[Boolean], mtMinusOne: List[Boolean]) {
@@ -189,33 +189,34 @@ Both are proven equivalent to `Decoder.step`, in `Decoder.scala`, so the propert
 
 ## Imperative Implementation
 
-The imperative core is `PocketImperative.scala`, next to the specification, in the GenC-compatible imperative subset of Stainless. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned bytes (`UByte` from `stainless.math.Unsigned`, `uint8_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). The file currently sets the state layout and the entry points of the C API, with the init functions implemented and the step bodies stubbed until the refinement is carried out. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The imperative code is tested as generated C: through the C API on the test vectors, and cross-validated against the specification, which keeps its JVM tests.
+The mutable states and entry points are in `pocket.refinement2`. They use the layout and buffer operations in `PocketImperative.scala`. The low-level codecs live in `pocket.imperative`. Bit vectors and bit streams are `BitArray`s (`datastructure/arrays/BitArray.scala`): bits packed MSB first into unsigned 32-bit words (`UInt` from `stainless.math.Unsigned`, `uint32_t` in the generated C), with the list of booleans they stand for carried as ghost state. Every buffer is allocated by the caller and lives in the state struct or is passed to the call, and every step returns a bit count or a negative error code (R-PERF-04, R-PERF-07). Initialization, state updates, packet encoding and both decoding entry points are implemented. The C shim allocates the state buffers once per stream and checks the arguments of each call before passing them on, so the preconditions of the entry points hold on every call. GenC emits them as `assert`s, except the ones on ghost state (the validity of a `BitArray`, written with `StaticChecks.require`), which the shim establishes when it builds the bit arrays. The Eva driver also calls the exported `advanceEncoder` directly. The functional specification keeps its JVM tests.
 
 ### States
 
-The encoder state follows green book table 5-1 (see the _History_ row of the comparison table above); the decoder state follows green book 3.3.2, with F fixed at creation (see `docs/questions.md`). Both classes follow the structure of `EncoderState`: a separate invariant function, called from the class `require`, and a ghost `lemmaInvariant` restating it for the prover. The invariant functions are ghost here, since they state the validity of the bit arrays, so the class uses `StaticChecks.require`.
+The encoder state follows green book table 5-1, except that 15 zero flags replace its counter of zero change vectors before D_(t-7) (see the _History_ row of the comparison table above). The decoder state follows green book 3.3.2, with F fixed at creation.
+
+`R2EncoderState` and `R2DecoderState` each live in their own file. Each companion object defines a ghost function `r1View` that reads the mutable state as an R1 value. Both classes follow the structure of the specification's `EncoderState`. They use a separate invariant function and a ghost `lemmaInvariant` that restates it for the prover. The invariant functions check bit array validity, a ghost property, so the classes call them through `StaticChecks.require`.
 
 ```scala
-case class EncoderState(
+case class R2EncoderState(
     f: Int,
     var t: Int,                        // saturating at Layout.TSaturation
     lastInput: BitArray,               // I_{t-1}
     mask: BitArray,                    // M_{t-1}
     build: BitArray,                   // B_{t-1}
     changeHistory: BitArray,           // D_{t-1} .. D_{t-7}: ring buffer of HistoryVectors slots of Layout.bitsPerSlot(f) bits, newest at historyHead
-    var changeHistoryZero: UByte,      // bit k is set when the vector stored in slot k is all zero (Z_t of green book 5.3.1.2); bit 7 stays clear
     var historyHead: Int,
-    var zeroRunBeyond: Int,            // consecutive all-zero D older than the stored ones, saturating at 8
-    var newMaskHistory: UShort,        // p_{t-1} .. p_{t-16}, newest in bit 0; the definitions read at most the 15 newest
-    xt: BitArray,                      // scratch: X_t
-    yt: BitArray                       // scratch: y_t and bit extractions
+    var changeHistoryZero: UShort,     // newest 15 isAllZero(D) flags, newest in bit 0
+    var newMaskHistory: UShort,        // newest 15 p flags, newest in bit 0
+    xt: BitArray,                      // scratch: D_t, then X_t and finally D_t at commit
+    yt: BitArray                       // scratch: M_t and its differences for q_t
 ) {
-  StaticChecks.require(encoderInvariant(f, t, lastInput, mask, build, changeHistory, changeHistoryZero, historyHead, zeroRunBeyond, newMaskHistory, xt, yt))
+  StaticChecks.require(R2EncoderState.invariant(f, t, lastInput, mask, build, changeHistory, historyHead, xt, yt))
   ...
 }
 ```
 
-Body of `encoderInvariant`:
+Body of `R2EncoderState.invariant`:
 
 ```scala
 1 <= f && f <= Layout.MaxF &&
@@ -224,17 +225,15 @@ lastInput.valid && lastInput.size == f &&
 mask.valid && mask.size == f &&
 build.valid && build.size == f &&
 changeHistory.valid && changeHistory.size == Layout.HistoryVectors * Layout.bitsPerSlot(f) &&
-changeHistoryZero <= Layout.AllSlotsZero &&
 0 <= historyHead && historyHead < Layout.HistoryVectors &&
-0 <= zeroRunBeyond && zeroRunBeyond <= 8 &&
 xt.valid && xt.size == f &&
 yt.valid && yt.size == f
 ```
 
-`Layout.bitsPerSlot(f)` is `8 * bytesPerVector(f)`: a slot of the change history is a vector padded to whole bytes, so that every slot starts on a byte boundary.
+`Layout.bitsPerSlot(f)` is `32 * wordsPerVector(f)`. Each slot starts on a word boundary.
 
 ```scala
-case class DecoderState(
+case class R2DecoderState(
     f: Int,
     var t: Int,                        // saturating at Layout.TSaturation
     lastInput: BitArray,               // I_{t-1}
@@ -242,14 +241,14 @@ case class DecoderState(
     var unknownMasks: Int,             // L^M_t, saturating at Layout.LossSaturation
     var unknownInputs: Int,            // L^I_t, saturating at Layout.LossSaturation
     xt: BitArray,                      // scratch: X_t
-    sentMask: BitArray                 // scratch: mask from q_t, kept apart until the checks pass (green book 3.3.3.2)
+    sentMask: BitArray                 // scratch: reconstructed M_t, kept apart until the checks pass (green book 3.3.3.2)
 ) {
-  StaticChecks.require(decoderInvariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
+  StaticChecks.require(R2DecoderState.invariant(f, t, lastInput, mask, unknownMasks, unknownInputs, xt, sentMask))
   ...
 }
 ```
 
-Body of `decoderInvariant`:
+Body of `R2DecoderState.invariant`:
 
 ```scala
 1 <= f && f <= Layout.MaxF &&
@@ -264,42 +263,21 @@ sentMask.valid && sentMask.size == f
 
 #### Correspondence with the functional states
 
-The tables below give the simulation relation field by field. A bit vector `v` of F bits is a `BitArray` packed MSB first into `bytesPerVector(F)` bytes; `toList(v)` denotes its ghost list `v.toList`, the F booleans in order, a ghost projection computed from the bytes (`BitArray.bitsFrom`). The unused low bits of the last byte are not part of the list. The relation is not a function: a `t` past the saturation point and the contents of change vectors older than the seventh cannot be recovered from the imperative state.
+The proofs compare V0 and R2 states in R1. They apply `compact` to the V0 state and `r1View` to the mutable R2 state. The two results agree when the states represent the same stream. The R2 view omits scratch data, unused bits and inactive history slots. The [verification overview](verification_overview.md#mutable-state-in-the-second-refinement) gives the field correspondence.
 
-Encoder, `EncoderState` against `EncoderState`:
+The encoder reads Vₜ before advancing the ring. To obtain Cₜ, count the consecutive set bits in `changeHistoryZero` starting at bit Rₜ and stopping before bit `min(t, 15)`. The age of a flag is independent of the physical ring slot. This lets the encoder compute Vₜ = Rₜ + Cₜ even after discarding older change vectors.
 
-| Functional field | Imperative field | Relation |
-|---|---|---|
-| `t: BigInt`, exact | `t: Int`, saturating at 16 | `min(t, 16)` agree; the definitions only read `t == 0`, `t <= R_t` and `min(t, 15)` |
-| `f: BigInt` | `f: Int` | equal |
-| `m0: List[Boolean]` | none | only used at t = 0, where `toList(mask) == m0`; not needed afterwards |
-| `pts: List[Boolean]`, previous new-mask flags over the R_t + C_t window | `newMaskHistory: UShort`, p_(t-1) .. p_(t-16), newest in bit 0 | `pts` is a prefix of the 15 newest bits, read newest first |
-| `ct: BigInt`, C_t | derived from `changeHistoryZero` and `zeroRunBeyond` | `ct == dts.drop(R_t).takeWhile(isAllZero).size`, computed as the zero flags of the stored slots past the first R_t, plus `zeroRunBeyond` when all of those are zero, capped at `min(t, 15) - R_t` |
-| `itMinusOne`, `btMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask`, `build: BitArray` | `toList(lastInput) == itMinusOne`, and likewise for the other two |
-| `dts: List[List[Boolean]]`, the last `min(t, 15)` change vectors, newest first | `changeHistory` (one `BitArray` of 7 slots, ring buffer, newest at `historyHead`), `changeHistoryZero` (7 flags, bit `slot` of a `UByte`), `zeroRunBeyond` (saturating at 8) | slot `(historyHead - k) mod 7`, the F bits from bit `slot * bitsPerSlot(f)`, holds `dts(k)` for `k < min(7, dts.size)`; bit `slot` of `changeHistoryZero` is set exactly when `isAllZero(dts(k))`; `zeroRunBeyond == min(8, dts.drop(7).takeWhile(isAllZero).size)`; the contents of `dts(7..)` are otherwise forgotten |
-| none | `xt`, `yt: BitArray` | scratch, unconstrained |
-
-R_t and the flags p_t, f_t, r_t are inputs of the step on both sides and appear in neither state. The history above serves any R_t in 0..7: X_t reads at most the 7 stored vectors, and C_t only needs their zero flags and `zeroRunBeyond`.
-
-Decoder, `DecoderState` against `DecoderState`:
-
-| Functional field | Imperative field | Relation |
-|---|---|---|
-| `t: BigInt`, exact | `t: Int`, saturating at 16 | `min(t, 16)` agree |
-| `f: BigInt` | `f: Int` | equal |
-| `itMinusOne`, `mtMinusOne: List[Boolean]` | `lastInput`, `mask: BitArray` | `toList(lastInput) == itMinusOne`, `toList(mask) == mtMinusOne` |
-| none | `unknownMasks`, `unknownInputs: Int` | loss counters of green book 3.3.2, for the tested-only robustness and recovery features; both zero whenever `inSync` holds |
-| none | `xt`, `sentMask: BitArray` | scratch, unconstrained |
+The decoder also stores a saturating clock and two loss counters, which R1 does not model yet. Both packet readers follow the current specification, which does not yet include the validity checks that depend on the clock (green book 3.3.6). Loss handling and recovery are outside this state refinement, so `advanceDecoder` leaves the counters unchanged.
 
 ### Entry points
 
 Each entry point below is one clause of the _Refinement_ property. R_t and the flags are passed per call, as in the functional `Encoder.step` and in the C API. The init functions start (or restart) a stream: `encoderInit(st, m0)` lands in a state related to the functional state at t = 0 with initial mask `m0`, and `decoderInit(st)` in one related to the decoder state at t = 0. Their names carry the encoder or decoder prefix because GenC drops the enclosing object from C names.
 
 ```scala
-object EncoderMut {
-  def encoderInit(st: EncoderState, initialMask: BitArray): Unit
+object R2Encoder {
+  def encoderInit(st: R2EncoderState, initialMask: BitArray): Unit
   def encodeStep(
-      st: EncoderState,
+      st: R2EncoderState,
       input: BitArray,
       newMaskFlag: Boolean,
       sendMaskFlag: Boolean,
@@ -307,21 +285,34 @@ object EncoderMut {
       robustnessT: Int,
       out: BitArray
   ): Int
+  def advanceEncoder(
+      st: R2EncoderState,
+      input: BitArray,
+      pt: Boolean,
+      @ghost ft: Boolean, @ghost rt: Boolean, @ghost r: BigInt
+  ): Unit
 }
 ```
 
+`advanceEncoder` with `pt = false` is the mask-update-only step of red book clause 6: when the caller sends I_t raw instead of o_t, the encoder still updates its mask, with p_t = 0. `encodeStep` uses the same function to commit its state. The decoder counterpart, which computes M_t from the raw I_t, is not implemented yet.
+
 ```scala
-object DecoderMut {
-  def decoderInit(st: DecoderState): Unit
-  def decodeStep(st: DecoderState, packet: BitArray, out: BitArray): Int
+object R2Decoder {
+  def decoderInit(st: R2DecoderState): Unit
+  def decodeStep(st: R2DecoderState, packet: BitArray, out: BitArray): Int
+  def decodePacket(st: R2DecoderState, packet: BitArray, out: BitArray): Int
 }
 ```
 
 Buffers carry their own size in bits. In `encodeStep`, `out.size` is the output capacity. In `decodeStep`, `packet.size` is the number of bits received.
 
-The current `decodeStep` signature describes prefix decoding, like `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
+`encodeStep` previews Mₜ and Dₜ in the two scratch buffers. It ORs the most recent `min(t, Rₜ)` changes into Dₜ to form Xₜ. The packet writer reads this vector backwards for run-length encoding. To write qₜ it temporarily replaces Mₜ with its differences and then restores it for uₜ. It writes the selected bits of yₜ and Iₜ directly into the output.
 
-The packet path must refine `Decoder.decodePacket`. Given one byte-aligned packet from the transport layer, the decoder must check that the suffix consists of 0 to 7 zero bits **before** updating the state. A caller checking padding after a successful in-place `decodeStep` would be too late to guarantee that rejection leaves the state unchanged.
+On success, `encodeStep` returns the exact bit length and commits the state with `advanceEncoder`. On `ErrCapacity`, the packet would exceed `out.size` and the logical encoder state is unchanged. The caller may retry with a larger buffer. Scratch and output bits are unspecified after failure.
+
+`decodeStep` refines `Decoder.decodePrefix`. On success it returns the length of o_t in bits, so a file reader can advance to the next vector. The suffix is unrestricted.
+
+`R2Decoder.decodePacket` refines `Decoder.decodePacket`. It receives a byte-aligned packet from the transport layer and checks that the suffix consists of 0 to 7 zero bits **before** updating the state. The return value excludes the padding. On `ErrMalformed`, both entry points leave the decoder view, clock and loss counters unchanged. Scratch and output bits may have changed.
 
 ## Properties
 
