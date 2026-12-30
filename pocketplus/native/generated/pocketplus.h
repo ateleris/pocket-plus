@@ -32,7 +32,7 @@
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  uint32_t* data;
+  uint32_t (*data)[];
   int32_t length;
 } array_uint32;
 

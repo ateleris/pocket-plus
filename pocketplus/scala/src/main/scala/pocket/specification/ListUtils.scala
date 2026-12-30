@@ -6,24 +6,6 @@ import stainless.collection.*
 import stainless.lang.StaticChecks.*
 
 object ListUtils {
-  // Workaround: to be replaced by l.reverse once we use a Stainless release with https://github.com/epfl-lara/stainless/pull/2134.
-  /** l.reverse in linear time. The one of the library appends each element at the end, which is quadratic. */
-  def reverse[A](l: List[A]): List[A] = {
-    ghostExpr(ListSpecs.rightUnitAppend(l.reverse))
-    reverseOnto(l, Nil[A]())
-  }.ensuring(_ == l.reverse)
-
-  /** The elements of l in reverse order, followed by acc. */
-  def reverseOnto[A](l: List[A], acc: List[A]): List[A] = {
-    decreases(l)
-    l match {
-      case Nil() => acc
-      case Cons(h, tl) =>
-        ghostExpr(ListSpecs.appendAssoc(tl.reverse, List(h), acc))
-        reverseOnto(tl, Cons(h, acc))
-    }
-  }.ensuring(_ == l.reverse ++ acc)
-
   /** The packet as the encoder concatenates it (left-associated) is the packet as the decoder peels it off (right-associated). */
   @ghost @inlineOnce @opaque
   def lemmaPacketAssoc[A](a: List[A], b: List[A], c: List[A], d: List[A], e: List[A], f: List[A], g: List[A], h: List[A]): Unit = {
