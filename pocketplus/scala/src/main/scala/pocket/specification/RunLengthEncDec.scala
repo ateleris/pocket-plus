@@ -157,6 +157,38 @@ object RunLengthEncDec {
 
 
   /**
+    * runLengthEncodingSize in time linear in the size of the encoding. runLengthEncodingSize computes l.size at
+    * each COUNT, to detect a COUNT that the end of the list truncates, which is quadratic. Here the size of the list
+    * is a parameter: it is l.size (precondition), and after a COUNT of countSize bits it is lSize - countSize.
+    *
+    * @param l
+    * @param lSize the size of l
+    * @param expectedSize
+    */
+  def runLengthEncodingSizeFast(l: List[Boolean], lSize: BigInt, expectedSize: BigInt): BigInt = {
+    require(expectedSize >= 0 && expectedSize <= MAX_F)
+    require(lSize == l.size)
+    decreases(l.size)
+    l match {
+      case Nil() => BigInt(-1)
+      case Cons(true, Cons(false, _)) => BigInt(2)
+      case Cons(hd, tl) =>
+        val countSize = countDecodeSize(l)
+        if countSize <= 0 || countSize > lSize then
+          BigInt(-1) // Invalid or truncated COUNT
+        else
+          val (currentCount, rest) = countDecodePrefix(l)
+          if currentCount <= 0 || currentCount > expectedSize then
+            BigInt(-1) // Invalid COUNT, or runs exceeding expectedSize
+          else
+            // rest is l without the countSize bits of the COUNT
+            assert(rest == l.drop(countSize))
+            val restSize = runLengthEncodingSizeFast(rest, lSize - countSize, expectedSize - currentCount)
+            if restSize == -1 then BigInt(-1) else countSize + restSize
+    }
+  }.ensuring(res => res == runLengthEncodingSize(l, expectedSize))
+
+  /**
     * Split the given list of bits into two lists: the leading zeros and the rest of the list starting with the first one.
     * If the input list is only zeros, the first list will contain all the zeros and the second list will be empty.
     *

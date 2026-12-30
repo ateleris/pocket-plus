@@ -198,7 +198,7 @@ object Decoder {
     */
   def readHeader(f: BigInt, mtMinusOne: List[Boolean], ot: List[Boolean]): Option[Header] = {
     require(1 <= f && f <= RunLengthEncDec.MAX_F && mtMinusOne.size == f)
-    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
+    val xtSize = RunLengthEncDec.runLengthEncodingSizeFast(ot, ot.size, f)
     if xtSize == -1 then None()
     else {
       val (xtEncoded, afterXt) = ot.splitAtIndex(xtSize)
@@ -233,7 +233,7 @@ object Decoder {
                 case Cons(true, _) => Some(Header(vt, false, false, xtOnes, changed, maskFromHt, None[List[Boolean]]())) // d_t = 1: f_t = r_t = 0
                 case Cons(false, Cons(false, Cons(rt, _))) => Some(Header(vt, false, rt, xtOnes, changed, maskFromHt, None[List[Boolean]]()))
                 case Cons(false, Cons(true, maskAndRest)) =>
-                  val maskSize = RunLengthEncDec.runLengthEncodingSize(maskAndRest, f)
+                  val maskSize = RunLengthEncDec.runLengthEncodingSizeFast(maskAndRest, maskAndRest.size, f)
                   if maskSize == -1 then None()
                   else {
                     val (maskEncoded, afterMask) = maskAndRest.splitAtIndex(maskSize)
@@ -370,7 +370,7 @@ object Decoder {
                          ot: List[Boolean]): Option[(List[Boolean], List[Boolean], List[Boolean])] = {
     require(1 <= f && f <= RunLengthEncDec.MAX_F && itMinusOne.size == f && mtMinusOne.size == f)
     // ht decoding
-    val xtSize = RunLengthEncDec.runLengthEncodingSize(ot, f)
+    val xtSize = RunLengthEncDec.runLengthEncodingSizeFast(ot, ot.size, f)
     if xtSize == -1 then None()
     else {
       val (xtEncoded, afterXt) = ot.splitAtIndex(xtSize)
@@ -413,7 +413,7 @@ object Decoder {
                 else if afterHt.head == false then
                   Some((false, mtFromHt, afterHt.tail))
                 else {
-                  val mtDiffSize = RunLengthEncDec.runLengthEncodingSize(afterHt.tail, f)
+                  val mtDiffSize = RunLengthEncDec.runLengthEncodingSizeFast(afterHt.tail, afterHt.tail.size, f)
                   if mtDiffSize == -1 then None()
                   else {
                     val (mtDiffEncoded, afterQt) = afterHt.tail.splitAtIndex(mtDiffSize)
