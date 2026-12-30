@@ -65,7 +65,7 @@ static STAINLESS_FUNC_PURE bool apply(BitArray* thiss, int32_t i) {
 }
 
 static STAINLESS_FUNC_PURE uint32_t apply_uint32(array_uint32* thiss, int32_t i) {
-    return thiss->data[i];
+    return (*thiss->data)[i];
 }
 
 STAINLESS_FUNC_PURE int32_t bytesPerVector(int32_t f) {
@@ -199,7 +199,7 @@ static void update(BitArray* thiss, int32_t i, bool v) {
 }
 
 static void update_uint32(array_uint32* thiss, int32_t i, uint32_t v) {
-    thiss->data[i] = v;
+    (*thiss->data)[i] = v;
 }
 
 STAINLESS_FUNC_PURE int32_t wordsPerVector(int32_t f) {

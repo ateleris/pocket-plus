@@ -180,8 +180,8 @@ object Encoder {
     require(1 <= f && f <= RunLengthEncDec.MAX_F && it.size == f && mt.size == f && dvect.size == f)
     require(recent.forall(dv => dv.size == f) && 0 <= vt && vt < 16)
     ghostExpr(ListSpecs.listAppendValidProp(List(dvect), recent, (dv: List[Boolean]) => dv.size == f))
-    val xt = ListUtils.reverse(or(f, recent ++ List(dvect)))
-    val yt = RunLengthEncDec.bitExtractionFunction(ListUtils.reverse(not(mt)), xt)
+    val xt = or(f, recent ++ List(dvect)).reverse
+    val yt = RunLengthEncDec.bitExtractionFunction(not(mt).reverse, xt)
     val et: List[Boolean] with et.isEmpty || et.size == 1 = if vt == 0 || isAllZero(xt) then List[Boolean]() else if isAllZero(yt) && vt > 0 && !isAllZero(xt) then List(false) else List(true)
     val kt: List[Boolean] with kt.isEmpty || kt == yt = if vt == 0 || isAllZero(xt) || isAllZero(yt) then List[Boolean]() else yt
     val ct: List[Boolean] with ct.isEmpty || ct.size == 1 = if kt.isEmpty then List[Boolean]() else if !kt.isEmpty && !EncoderState.ptSetMoreThanOnce(pts, pt, vt + 1) then List(false) else List(true)
@@ -193,20 +193,20 @@ object Encoder {
       if dt then 
         List[Boolean]() 
       else if ft then
-        List(true) ++ RunLengthEncDec.runLengthEncode(ListUtils.reverse(xor(mt, leftShift(mt))))
+        List(true) ++ RunLengthEncDec.runLengthEncode(xor(mt, leftShift(mt)).reverse)
       else 
         List(false) 
 
     // ut computation
     val ut: List[Boolean] = 
       if dt && ct == List(true) then
-        RunLengthEncDec.bitExtractionFunction(it, or(ListUtils.reverse(xt), mt))
+        RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else if dt && ct != List(true) then
         RunLengthEncDec.bitExtractionFunction(it, mt)
       else if rt then
         List(true) ++ RunLengthEncDec.countEncode(f) ++ it
       else if !rt && ft && ct == List(true) then
-        List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(ListUtils.reverse(xt), mt))
+        List(false) ++ RunLengthEncDec.bitExtractionFunction(it, or(xt.reverse, mt))
       else
         List(false) ++ RunLengthEncDec.bitExtractionFunction(it, mt)
 

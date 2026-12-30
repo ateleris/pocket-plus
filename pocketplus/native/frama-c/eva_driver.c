@@ -47,7 +47,7 @@
 static BitArray any_bits(uint32_t* words, int32_t length, int32_t size) {
     BitArray a;
     Frama_C_make_unknown((char*)words, (size_t)length * sizeof(uint32_t));
-    a.data.data = words;
+    a.data.data = (uint32_t (*)[])words;
     a.data.length = length;
     a.isize = size;
     return a;

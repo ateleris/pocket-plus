@@ -31,7 +31,7 @@ static int32_t words_for(int32_t bits) {
 static BitArray alloc_bits(int32_t bits) {
     BitArray a;
     a.data.length = words_for(bits) > 0 ? words_for(bits) : 1;
-    a.data.data = (uint32_t*)calloc((size_t)a.data.length, sizeof(uint32_t));
+    a.data.data = (uint32_t (*)[])calloc((size_t)a.data.length, sizeof(uint32_t));
     a.isize = bits;
     return a;
 }
@@ -43,7 +43,7 @@ static bool ensure_bits(BitArray* a, int32_t bits) {
     if (words > a->data.length) {
         uint32_t* data = (uint32_t*)realloc(a->data.data, (size_t)words * sizeof(uint32_t));
         if (!data) return false;
-        a->data.data = data;
+        a->data.data = (uint32_t (*)[])data;
         a->data.length = words;
     }
     a->isize = bits;
@@ -60,7 +60,7 @@ static void pack_bytes(BitArray* a, const uint8_t* src, int32_t bits) {
             int32_t b = 4 * w + k;
             v = (v << 8) | (b < nbytes ? (uint32_t)src[b] : 0u);
         }
-        a->data.data[w] = v;
+        (*a->data.data)[w] = v;
     }
 }
 
@@ -69,7 +69,7 @@ static void pack_bytes(BitArray* a, const uint8_t* src, int32_t bits) {
 static void unpack_bytes(const BitArray* a, uint8_t* dst, int32_t bits) {
     int32_t nbytes = (int32_t)(((int64_t)bits + 7) >> 3);
     for (int32_t b = 0; b < nbytes; b++) {
-        dst[b] = (uint8_t)(a->data.data[b >> 2] >> (24 - 8 * (b & 3)));
+        dst[b] = (uint8_t)((*a->data.data)[b >> 2] >> (24 - 8 * (b & 3)));
     }
     if (bits & 7) {
         dst[nbytes - 1] = (uint8_t)(dst[nbytes - 1] & (0xFFu << (8 - (bits & 7))));
